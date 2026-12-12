@@ -50,51 +50,66 @@ def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 def build_interpolated_tracks(lines: list[dict], fps: int) -> tuple[dict[int, list[dict]], list[float]]:
     """Interpolate real JSONL matches smoothly onto exact 30fps frame indices."""
     n_frames = int(round(DUR_T * fps))
-    # Collect scene change timestamps inside [START_T, END_T]
-    cuts = [
+    cuts = sorted(
         l["time_s"] - START_T
         for l in lines
-        if START_T <= l["time_s"] <= END_T and l.get("scene_change")
-    ]
+        if START_T - 0.5 <= l["time_s"] <= END_T + 0.5 and l.get("scene_change")
+    )
+
+    def shot_id_of(t: float) -> int:
+        sid = 0
+        for c in cuts:
+            if t >= c - 1e-6:
+                sid += 1
+            else:
+                break
+        return sid
 
     by_person: dict[str, list[dict]] = {}
     for l in lines:
         ts = l["time_s"]
         if START_T - 0.5 <= ts <= END_T + 0.5:
             rel_t = ts - START_T
+            sid = shot_id_of(rel_t)
             for m in l.get("matches", []):
                 by_person.setdefault(m["name"], []).append({
                     "t": rel_t,
+                    "shot": sid,
                     "xywh": [float(v) for v in m["face_xywh"]],
                     "cos": float(m["cosine_similarity"]),
                 })
 
     frame_boxes: dict[int, list[dict]] = {i: [] for i in range(n_frames)}
 
-    def has_cut_between(t1: float, t2: float) -> bool:
-        lo, hi = min(t1, t2), max(t1, t2)
-        return any(lo < c < hi for c in cuts)
+    def is_spatially_continuous(p1: dict, p2: dict) -> bool:
+        if p1["shot"] != p2["shot"]:
+            return False
+        x1, y1, w1, h1 = p1["xywh"]
+        x2, y2, w2, h2 = p2["xywh"]
+        cx1, cy1 = x1 + w1 / 2.0, y1 + h1 / 2.0
+        cx2, cy2 = x2 + w2 / 2.0, y2 + h2 / 2.0
+        dist = float(np.hypot(cx2 - cx1, cy2 - cy1))
+        ref_size = max(w1, h1, w2, h2, 1.0)
+        scale_w = max(w1, w2) / max(1.0, min(w1, w2))
+        scale_h = max(h1, h2) / max(1.0, min(h1, h2))
+        return dist <= 0.45 * ref_size and scale_w <= 1.28 and scale_h <= 1.28
 
     for name, pts in by_person.items():
         pts.sort(key=lambda p: p["t"])
         if not pts:
             continue
-        # Smooth box coordinates slightly (3-sample moving average within same shot)
-        smoothed = []
-        for idx, pt in enumerate(pts):
-            neigh = [pt]
-            for j in (idx - 1, idx + 1):
-                if 0 <= j < len(pts) and abs(pts[j]["t"] - pt["t"]) <= 0.25 and not has_cut_between(pts[j]["t"], pt["t"]):
-                    neigh.append(pts[j])
-            avg_xywh = [float(np.mean([p["xywh"][k] for p in neigh])) for k in range(4)]
-            smoothed.append({"t": pt["t"], "xywh": avg_xywh, "cos": pt["cos"]})
 
         for f_idx in range(n_frames):
             t = f_idx / fps
-            # Find surrounding points
+            f_shot = shot_id_of(t)
+            # Only consider detections belonging to the EXACT same shot_id
+            same_shot_pts = [p for p in pts if p["shot"] == f_shot]
+            if not same_shot_pts:
+                continue
+
             prev_p = None
             next_p = None
-            for p in smoothed:
+            for p in same_shot_pts:
                 if p["t"] <= t:
                     prev_p = p
                 elif next_p is None:
@@ -104,20 +119,20 @@ def build_interpolated_tracks(lines: list[dict], fps: int) -> tuple[dict[int, li
             interp = None
             if prev_p and next_p:
                 gap = next_p["t"] - prev_p["t"]
-                if gap <= 0.45 and not has_cut_between(prev_p["t"], next_p["t"]):
+                if gap <= 0.24 and is_spatially_continuous(prev_p, next_p):
                     alpha = (t - prev_p["t"]) / max(1e-6, gap)
                     xywh = [prev_p["xywh"][k] * (1 - alpha) + next_p["xywh"][k] * alpha for k in range(4)]
                     cos = prev_p["cos"] * (1 - alpha) + next_p["cos"] * alpha
                     interp = {"name": name, "xywh": xywh, "cos": cos}
-            if interp is None and prev_p and (t - prev_p["t"]) <= 0.14 and not has_cut_between(prev_p["t"], t):
+            if interp is None and prev_p and (t - prev_p["t"]) <= 0.055:
                 interp = {"name": name, "xywh": prev_p["xywh"], "cos": prev_p["cos"]}
-            elif interp is None and next_p and (next_p["t"] - t) <= 0.14 and not has_cut_between(t, next_p["t"]):
+            elif interp is None and next_p and (next_p["t"] - t) <= 0.055:
                 interp = {"name": name, "xywh": next_p["xywh"], "cos": next_p["cos"]}
 
             if interp is not None:
                 frame_boxes[f_idx].append(interp)
 
-    return frame_boxes, cuts
+    return frame_boxes, [c for c in cuts if 0.0 <= c <= DUR_T]
 
 
 def render_timeline_png(lines: list[dict], cuts: list[float]) -> None:
@@ -172,22 +187,24 @@ def main() -> None:
     lines = [json.loads(l) for l in JSONL_PATH.read_text(encoding="utf-8").splitlines() if l.strip()]
     frame_boxes, cuts = build_interpolated_tracks(lines, FPS)
 
-    # 1. Clean 30fps lightweight source clip (~1.1 Mbps, ultra-smooth decode!)
+    # 1. Clean 30fps lightweight source clip (~1.5 Mbps, exact output-seek for zero keyframe drift!)
     subprocess.run(
         [
-            FFMPEG, "-y", "-ss", str(START_T), "-t", str(DUR_T), "-i", str(SRC_MP4),
-            "-r", str(FPS), "-c:v", "libx264", "-preset", "fast", "-crf", "22",
+            FFMPEG, "-y", "-i", str(SRC_MP4), "-ss", str(START_T), "-t", str(DUR_T),
+            "-vf", "scale=960:540:flags=lanczos",
+            "-r", str(FPS), "-c:v", "libx264", "-profile:v", "main", "-preset", "fast", "-crf", "24",
+            "-maxrate", "1500k", "-bufsize", "3000k",
             "-pix_fmt", "yuv420p", "-g", "30", "-an", "-movflags", "+faststart",
             str(OUT_SOURCE),
         ],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
-    # 2. Extract exact 30fps frames, draw smooth anti-aliased boxes, encode annotated MP4
+    # 2. Extract exact full-res 30fps frames via exact output-seek (-i BEFORE -ss), draw pixel-locked boxes
     tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="qwen_render_"))
     try:
         subprocess.run(
-            [FFMPEG, "-y", "-i", str(OUT_SOURCE), "-qscale:v", "2", str(tmp_dir / "f_%04d.jpg")],
+            [FFMPEG, "-y", "-i", str(SRC_MP4), "-ss", str(START_T), "-t", str(DUR_T), "-r", str(FPS), "-qscale:v", "2", str(tmp_dir / "f_%04d.jpg")],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         font_tag = load_font(18)
@@ -208,11 +225,15 @@ def main() -> None:
             d.ellipse((30, 29, 38, 37), fill=(239, 68, 68, 255))
             d.text((44, 22), badge_txt, fill=(248, 250, 252, 255), font=font_badge)
 
-            for m in frame_boxes.get(idx, []):
+            cur_tracks = frame_boxes.get(idx, [])
+            track_geom: list[tuple[dict, tuple[int, int, int, int], tuple[int, int, int, int]]] = []
+            # Pass 1: draw all face boxes first so labels always render cleanly on top
+            for m in cur_tracks:
                 x, y, w, h = m["xywh"]
                 is_elon = m["name"] == "Elon Musk"
                 col = (239, 68, 68, 255) if is_elon else (245, 158, 11, 255)
                 x1, y1, x2, y2 = int(x), int(y), int(x + w), int(y + h)
+                track_geom.append((m, (x1, y1, x2, y2), col))
                 d.rectangle((x1, y1, x2, y2), outline=col, width=3)
                 cl = max(12, min(22, int(min(w, h) * 0.2)))
                 for seg in [
@@ -223,12 +244,42 @@ def main() -> None:
                 ]:
                     d.line(seg, fill=col, width=5)
 
-                tag = f"{m['name']} · AI 侵权 · cos {m['cos']:.2f}"
+            # Pass 2: place labels avoiding both other labels AND other face boxes
+            placed_labels: list[tuple[int, int, int, int]] = []
+            for ti, (m, (x1, y1, x2, y2), col) in enumerate(track_geom):
+                tag = f"{m['name']} · cos {m['cos']:.2f}"
                 ttb = d.textbbox((0, 0), tag, font=font_tag)
                 tw = (ttb[2] - ttb[0]) + 24
                 th = 30
-                lx = max(12, min(x1, W - tw - 12))
-                ly = y1 - th - 8 if y1 - th - 8 > 56 else min(H - th - 12, y2 + 8)
+                other_boxes = [box for oj, (_, box, _) in enumerate(track_geom) if oj != ti]
+                obstacles = placed_labels + other_boxes
+
+                def _hits(cx: int, cy: int) -> bool:
+                    if cx < 12 or cx + tw > W - 12 or cy < 56 or cy + th > H - 12:
+                        return True
+                    for ox1, oy1, ox2, oy2 in obstacles:
+                        if not (cx + tw + 4 < ox1 or cx - 4 > ox2 or cy + th + 4 < oy1 or cy - 4 > oy2):
+                            return True
+                    return False
+
+                candidates = [
+                    (max(12, min(x1, W - tw - 12)), y1 - th - 8),
+                    (max(12, min(x2 - tw, W - tw - 12)), y1 - th - 8),
+                    (max(12, min(x1, W - tw - 12)), y2 + 8),
+                    (max(12, min(x2 - tw, W - tw - 12)), y2 + 8),
+                ]
+                chosen = None
+                for cx, cy in candidates:
+                    if not _hits(cx, cy):
+                        chosen = (cx, cy)
+                        break
+                if chosen is None:
+                    lx = max(12, min(x1, W - tw - 12))
+                    ly = y1 - th - 8 if y1 - th - 8 > 56 else min(H - th - 12, y2 + 8)
+                else:
+                    lx, ly = chosen
+
+                placed_labels.append((lx, ly, lx + tw, ly + th))
                 d.rounded_rectangle((lx, ly, lx + tw, ly + th), radius=6, fill=(255, 255, 255, 240))
                 d.rounded_rectangle((lx, ly, lx + 5, ly + th), radius=2, fill=col)
                 d.text((lx + 12, ly + 4), tag, fill=(27, 35, 51, 255), font=font_tag)
@@ -238,7 +289,9 @@ def main() -> None:
         subprocess.run(
             [
                 FFMPEG, "-y", "-framerate", str(FPS), "-i", str(tmp_dir / "f_%04d.jpg"),
-                "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+                "-vf", "scale=960:540:flags=lanczos",
+                "-c:v", "libx264", "-profile:v", "main", "-preset", "fast", "-crf", "24",
+                "-maxrate", "1500k", "-bufsize", "3000k",
                 "-pix_fmt", "yuv420p", "-g", "30", "-movflags", "+faststart",
                 str(OUT_ANNOTATED),
             ],
