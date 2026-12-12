@@ -236,7 +236,7 @@ code { font-family: var(--font-code); font-size: 12px; }
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 368px;
+  max-height: 348px;
   border-radius: 8px;
   background: #121722;
   overflow: hidden;
@@ -315,8 +315,98 @@ code { font-family: var(--font-code); font-size: 12px; }
 }
 .timeline-img-box img { width: 100%; height: auto; display: block; }
 
-.live-chart-box { height: 180px; width: 100%; }
-.live-chart-box canvas { width: 100%; height: 100%; display: block; }
+/* Unified Interactive High-DPI Timeline Chart */
+.live-chart-wrap {
+  display: grid; gap: 10px;
+}
+.chart-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.chart-legend {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.legend-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 9px;
+  border: 1px solid var(--rule-2); border-radius: 99px;
+  background: var(--sheet-2); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 500;
+  transition: opacity .15s, border-color .15s, background .15s;
+}
+.legend-chip.is-toggle { cursor: pointer; }
+.legend-chip.is-toggle:hover { border-color: var(--rule); background: #fff; }
+.legend-chip.is-off { opacity: 0.42; text-decoration: line-through; }
+.legend-swatch {
+  width: 12px; height: 2.5px; border-radius: 2px; background: var(--sw, var(--cobalt));
+  flex: none;
+}
+.legend-swatch.is-dashed {
+  background: transparent; border-top: 2px dashed var(--sw, #94a3b8); height: 0;
+}
+.legend-swatch.is-band {
+  width: 10px; height: 10px; border-radius: 2px; background: var(--sw, rgba(192,42,34,.16));
+  border: 1px solid rgba(192, 42, 34, .28);
+}
+.legend-swatch.is-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+}
+
+.chart-toolbar-right {
+  display: inline-flex; align-items: center; gap: 8px; margin-left: auto;
+}
+.chart-time-badge {
+  height: 24px; padding: 0 9px; border-radius: 6px;
+  background: var(--sheet-2); border: 1px solid var(--rule-2);
+  color: var(--ink); font-size: 11.5px; font-weight: 600;
+  display: inline-flex; align-items: center;
+}
+.chart-raw-btn {
+  height: 24px; padding: 0 9px; border-radius: 6px;
+  border: 1px solid var(--rule); background: #fff; color: var(--ink-3);
+  font-size: 11.5px; font-weight: 500; transition: color .14s, border-color .14s;
+}
+.chart-raw-btn:hover { color: var(--ink); border-color: var(--ink-4); }
+
+.interactive-chart-stage {
+  position: relative; width: 100%; height: 182px;
+  border: 1px solid var(--rule-2); border-radius: 8px;
+  background: #ffffff; cursor: crosshair; user-select: none;
+  overflow: hidden;
+}
+.interactive-chart-stage canvas {
+  width: 100%; height: 100%; display: block;
+}
+.chart-tooltip {
+  position: absolute; top: 10px; left: 0; z-index: 6;
+  pointer-events: none;
+  min-width: 168px; max-width: 240px;
+  padding: 8px 11px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--rule);
+  box-shadow: 0 8px 24px rgba(18, 25, 42, 0.12);
+  backdrop-filter: blur(6px);
+  font-size: 11.5px; color: var(--ink-2);
+  display: grid; gap: 4px;
+}
+.chart-tooltip .tt-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-bottom: 4px; border-bottom: 1px solid var(--rule-2);
+  font-weight: 650; color: var(--ink);
+}
+.chart-tooltip .tt-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 99px;
+}
+.chart-tooltip .tt-badge.is-alert { background: var(--bad-wash); color: var(--bad); }
+.chart-tooltip .tt-badge.is-safe { background: var(--ok-wash); color: var(--ok); }
+.chart-tooltip .tt-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.chart-tooltip .tt-lbl {
+  display: inline-flex; align-items: center; gap: 5px; color: var(--ink-3);
+}
+.chart-tooltip .tt-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.chart-tooltip .tt-val { font-weight: 650; color: var(--ink); }
 
 /* Spatial Heatmap Blend Stage */
 .heatmap-stage {

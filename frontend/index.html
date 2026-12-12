@@ -124,16 +124,26 @@
               <button type="button" class="is-active" data-subtab="timeline">时间轴风险对比</button>
               <button type="button" data-subtab="heatmap">空间伪造热力图</button>
               <button type="button" data-subtab="arch">四步流水线与指标</button>
-              <span class="sub-tab-hint" id="subTabHint">点击图表可放大查看</span>
+              <span class="sub-tab-hint" id="subTabHint">悬停读数 · 点击或拖动曲线跳转视频</span>
             </div>
 
-            <!-- Subtab 1: Real Timeline Comparison Plot (or live canvas chart) -->
+            <!-- Subtab 1: Unified Interactive High-DPI Timeline Chart -->
             <div class="subtab-body" id="subtabTimeline">
-              <div class="timeline-img-box" id="timelineImgBox">
-                <img id="timelineImg" alt="本系统 TrackTempoNet 与旧基线 B4 时间轴风险对比" />
+              <div class="live-chart-wrap" id="liveChartBox">
+                <div class="chart-toolbar">
+                  <div class="chart-legend" id="chartLegend"></div>
+                  <div class="chart-toolbar-right">
+                    <span class="chart-time-badge num" id="chartTimeBadge">00:00.0</span>
+                    <button type="button" class="chart-raw-btn" id="btnViewRawTimeline" hidden>查看原图</button>
+                  </div>
+                </div>
+                <div class="interactive-chart-stage" id="chartStage">
+                  <canvas id="liveTimelineCanvas"></canvas>
+                  <div class="chart-tooltip" id="chartTooltip" hidden></div>
+                </div>
               </div>
-              <div class="live-chart-box" id="liveChartBox" hidden>
-                <canvas id="liveTimelineCanvas"></canvas>
+              <div class="timeline-img-box" id="timelineImgBox" hidden>
+                <img id="timelineImg" alt="本系统 TrackTempoNet 与旧基线 B4 时间轴风险对比" />
               </div>
             </div>
 
@@ -322,7 +332,7 @@
           <input type="file" id="liveVideoInput" accept="video/mp4,video/webm,video/quicktime" hidden />
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3v-4z"/></svg>
           <strong id="liveVideoLabel">点击或拖入待核查视频 (.mp4 / .webm)</strong>
-          <span>后台将调用本机 GenD-CLIP ViT-B/16 ONNX 逐帧推理与温度校准</span>
+          <span>后台将调用本机 YuNet 人脸检测 + GenD-CLIP + ArcFace ONNX 实时推理与热力图归因</span>
         </div>
 
         <div class="dropzone dropzone-sm" id="liveRefDrop">

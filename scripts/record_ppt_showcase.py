@@ -150,14 +150,19 @@ def record() -> None:
         page.evaluate(CURSOR_SCRIPT)
         actor = SmoothActor(page)
 
-        # ---- Scene 1: Full-AI Silicon Valley CEOs Chorus Dance (Qwen-2B + Smooth 30fps Boxes) (~11s) ----
+        # ---- Scene 1: Full-AI Silicon Valley CEOs Chorus Dance (Qwen-2B + Interactive Chart) (~11s) ----
         print("[Scene 1] Qwen-2B Full-AI MV (Uptown Funk 5-CEO Chorus Dance)")
         actor.click('.case-pill[data-case="case_5_qwen"]', pause_after=0.8)
         play_video(page, "#verifyVideo", 0.3)
-        time.sleep(5.2)
+        time.sleep(3.8)
+        # Sweep cursor over the interactive Qwen timeline chart to showcase live tooltip & playhead sync
+        cbox = page.locator("#chartStage").bounding_box()
+        if cbox:
+            actor.move_to(cbox["x"] + cbox["width"] * 0.24, cbox["y"] + cbox["height"] * 0.45, 0.5)
+            time.sleep(1.1)
         # Quick Annotated <-> Source toggle so judges see real original MV vs tracked overlay
-        actor.click('#videoSourceToggle button[data-vsrc="source"]', pause_after=1.8)
-        actor.click('#videoSourceToggle button[data-vsrc="annotated"]', pause_after=1.8)
+        actor.click('#videoSourceToggle button[data-vsrc="source"]', pause_after=1.6)
+        actor.click('#videoSourceToggle button[data-vsrc="annotated"]', pause_after=1.6)
         pause_video(page, "#verifyVideo")
 
         # ---- Scene 2: Case 1 Studio Multi-Face Suppression + Interactive GenD-CLIP Heatmap (~12s) ----
@@ -183,16 +188,23 @@ def record() -> None:
         time.sleep(0.45)
         actor.click('#evidenceSubTabs button[data-subtab="timeline"]', pause_after=0.4)
 
-        # ---- Scene 3: Case 2 42s Partial Splice (General Mode + Low-Quality Abstain + Seek) (~11s) ----
+        # ---- Scene 3: Case 2 42s Partial Splice (Interactive Curve Click-to-Seek + Annot/Source) (~11s) ----
         print("[Scene 3] Case 2 42s Partial Splice Pinpoint Localization")
         actor.click('.case-pill[data-case="case_2"]', pause_after=0.7)
-        # Click the 00:08.6-00:11.1 interval to seek directly to the exact 2.5s splice!
-        actor.click('#intervalList .seg-item', pause_after=0.2)
-        play_video(page, "#verifyVideo", 8.4)
-        time.sleep(3.4)
+        # Hover & click directly on the 9.8s forgery peak in the interactive curve to seek video!
+        cbox2 = page.locator("#chartStage").bounding_box()
+        if cbox2:
+            pk_x = cbox2["x"] + 42 + (cbox2["width"] - 58) * (9.5 / 42.12)
+            pk_y = cbox2["y"] + cbox2["height"] * 0.40
+            actor.move_to(pk_x, pk_y, 0.45)
+            time.sleep(0.8)
+            page.evaluate("([x, y]) => window.__clickDemoRipple && window.__clickDemoRipple(x, y)", [pk_x, pk_y])
+            page.mouse.click(pk_x, pk_y)
+        play_video(page, "#verifyVideo", 8.5)
+        time.sleep(3.2)
         # Quick compare Annotated vs Source video
-        actor.click('#videoSourceToggle button[data-vsrc="source"]', pause_after=1.5)
-        actor.click('#videoSourceToggle button[data-vsrc="annotated"]', pause_after=1.0)
+        actor.click('#videoSourceToggle button[data-vsrc="source"]', pause_after=1.4)
+        actor.click('#videoSourceToggle button[data-vsrc="annotated"]', pause_after=0.9)
         pause_video(page, "#verifyVideo")
 
         # ---- Scene 4: Case 3 Unseen FaceShifter + Neyman-Pearson 5% <-> 1% FPR Flip (~9s) ----

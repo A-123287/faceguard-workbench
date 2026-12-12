@@ -11,10 +11,10 @@
 - **Neyman-Pearson 双档位实时切换**：支持顶栏一键切换 `均衡 5% FPR (τ=0.527)` 与 `严格 1% FPR (τ=0.917)`，直观呈现低误报控制效果。
 - **多维交互式取证证据**：
   - HTTP 206 Byte-Range 流式视频播放，支持「标注视频 / 原始对照」切换，点击右侧可疑时段卡片即可秒级跳转播放；
-  - `时间轴风险对比`（点击放大查看）、`空间伪造热力图`（支持 0%–100% 交互式叠加强度滑块）、`四步流水线与指标`；
+  - `时间轴风险对比`（全案例统一高分交互式 Canvas 曲线，支持悬停查看精确单帧概率/相似度、点击或拖动曲线实时跳转视频、随播放同步推进钴蓝游标）、`空间伪造热力图`（支持 0%–100% 交互式叠加强度滑块）、`四步流水线与指标`；
   - 右侧展示受保护人物参考照与**业务五态轨迹矩阵**（肖像侵权告警 / 本人真实出镜 / 无关人物静默 / 非目标伪造隔离 / 低清免强判）；
   - 一键导出 **HTML 独立报告**、**Markdown 报告** 与 **JSON 结构化数据**。
-- **本机上传实时推理**：点击顶栏「上传核查」可上传本地 `.mp4` 与 1–3 张可选参考照，后端直接调用 `gend_vit_b16.onnx` + `w600k_r50.onnx` 完成温度校准推理。
+- **本机上传实时推理**：点击顶栏「上传核查」可上传本地 `.mp4` 与 1–3 张可选参考照，后端直接调用 `face_detection_yunet_2023mar.onnx`（多脸检测 + 5 点相似对齐）+ `gend_vit_b16.onnx`（温度校准 + 4×4 空间遮挡热力图）+ `w600k_r50.onnx`（身份匹配），并在前端实时绘制人脸追踪框与交互曲线。
 
 ### Tab 2 · `1:N` 人物库换脸溯源
 - **可视化底库热加载**：自动扫描 `gallery/<人物名>/*.jpg`，支持搜索、一键刷新以及页面内「+ 入库」上传新人物照片热更新 ArcFace 512 维特征。
@@ -53,6 +53,7 @@ pip install -r requirements.txt
 将团队离线数据包解压合并至项目根目录即可（无需修改代码）：
 - **预设演示包 (`Demo.zip`)** → 解压到 `outputs/presets/case_1..4/`
 - **权重与人物底库 (`Weights_and_Gallery.zip`)** → 解压到 `models/arcface/w600k_r50.onnx`、`models/gend_clip/gend_vit_b16.onnx` 与 `gallery/<人物名>/`
+- **开源轻量人脸检测 (`YuNet`, ~230 KB)** → 下载 `face_detection_yunet_2023mar.onnx` 至 `models/yunet/face_detection_yunet_2023mar.onnx`（来源：[OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)）
 - **Qwen AI 恶搞案例 (`demo(1).zip`)** → 解压到 `outputs/qwen_demo/`，并运行一次：
   ```bash
   python scripts/render_qwen_annotated.py

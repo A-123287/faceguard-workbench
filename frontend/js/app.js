@@ -40,6 +40,11 @@
     liveRefFiles: [],
     newPersonPhotoFile: null,
     attrLoaded: false,
+    chartHoverX: null,
+    chartDragging: false,
+    chartToggles: { raw: true, elon: true, jensen: true, idCos: true },
+    chartGeom: null,
+    rafId: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -75,7 +80,12 @@
     timelineImgBox: $("timelineImgBox"),
     timelineImg: $("timelineImg"),
     liveChartBox: $("liveChartBox"),
+    chartLegend: $("chartLegend"),
+    chartTimeBadge: $("chartTimeBadge"),
+    btnViewRawTimeline: $("btnViewRawTimeline"),
+    chartStage: $("chartStage"),
     liveTimelineCanvas: $("liveTimelineCanvas"),
+    chartTooltip: $("chartTooltip"),
     hmOriginalImg: $("hmOriginalImg"),
     hmBlendBase: $("hmBlendBase"),
     hmOverlayImg: $("hmOverlayImg"),
@@ -177,17 +187,22 @@
 
     // Mode status pill
     const isQwen = report.engine_kind === "qwen2b_full_ai";
+    const isLiveYuNet = report.engine_kind === "live_yunet_gend_arcface";
     el.modeStatusPill.textContent = isQwen
       ? "路径 B · Qwen-2B 全片 AI + 名人追踪"
+      : isLiveYuNet
+      ? (report.has_ref ? "实时 ONNX · 定向肖像核查" : "实时 ONNX · 通用多脸鉴伪")
       : report.has_ref
       ? "路径 A · 定向肖像维权模式"
       : "路径 A · 全员通用模式 (无参考照)";
     el.modeStatusPill.classList.toggle("is-general", !report.has_ref);
     el.engineStatusText.textContent = isQwen
       ? "Qwen-2B 全片 AI (85.4%) · 逐 0.1s 名人框追踪"
+      : isLiveYuNet
+      ? `YuNet (${report.yunet_faces_detected || 0} 人脸) + GenD-CLIP + ArcFace 实时推理`
       : state.operatingMode === "strict_1pct"
-      ? "严格 1% FPR (τ=0.917) · GenD-CLIP"
-      : "均衡 5% FPR (τ=0.527) · GenD-CLIP";
+      ? "严格 1% FPR (τ=0.917) · GenD-CLIP + TrackTempoNet"
+      : "均衡 5% FPR (τ=0.527) · GenD-CLIP + TrackTempoNet";
 
     // Top 4-Metric Strip
     el.metricVerdict.classList.remove("is-alert", "is-warn", "is-safe");
@@ -241,25 +256,34 @@
     el.headlineBanner.textContent = (report.headline_verdict || "").replace(/^[\u{26A0}\u{1F7E2}\u{1F7E0}\u{1F534}\u{26AA}\uFE0F\s]+/u, "");
     el.headlineBanner.className = `verdict-banner is-${lvl}`;
 
-    // Subtab 1: Timeline chart (real PNG for presets, Qwen JSONL chart, or live canvas)
-    if (report.timeline_url) {
-      el.timelineImgBox.hidden = false;
+    // Subtab 1: Unified Interactive High-DPI Timeline Chart (Presets 01-05 + Live Upload)
+    const hasInteractiveData = Boolean(
+      (Array.isArray(report.chart_series) && report.chart_series.length > 1) ||
+      report.qwen_series ||
+      (Array.isArray(report.live_series) && report.live_series.length > 0)
+    );
+    state.chartHoverX = null;
+    el.chartTooltip.hidden = true;
+    if (hasInteractiveData) {
+      el.liveChartBox.hidden = false;
+      el.timelineImgBox.hidden = true;
+      el.btnViewRawTimeline.hidden = !report.timeline_url;
+      renderChartLegend(report);
+      requestAnimationFrame(() => renderInteractiveTimeline());
+    } else if (report.timeline_url) {
       el.liveChartBox.hidden = true;
+      el.timelineImgBox.hidden = false;
       el.timelineImg.src = report.timeline_url;
-    } else if (Array.isArray(report.overlay_frames)) {
-      el.timelineImgBox.hidden = true;
-      el.liveChartBox.hidden = false;
-      drawQwenTimelineChart(report.overlay_frames, report.qwen_full_ai_prob || 0.854, report.duration_sec || 20, el.verifyVideo.currentTime || 0);
-    } else if (Array.isArray(report.live_series)) {
-      el.timelineImgBox.hidden = true;
-      el.liveChartBox.hidden = false;
-      drawLiveSeriesChart(report.live_series, report.threshold || 0.5274, report.duration_sec || 10);
     }
 
-    // Show or hide live JSONL bounding-box canvas overlay
-    el.overlayCanvas.hidden = !Array.isArray(report.overlay_frames);
-    if (Array.isArray(report.overlay_frames)) {
-      renderVideoOverlay(report);
+    // Show or hide live bounding-box canvas overlay (used for live YuNet uploads or raw overlay_frames)
+    const hasCanvasOverlay = Boolean(
+      (Array.isArray(report.live_boxes) && report.live_boxes.length > 0) ||
+      Array.isArray(report.overlay_frames)
+    );
+    el.overlayCanvas.hidden = !hasCanvasOverlay;
+    if (hasCanvasOverlay) {
+      requestAnimationFrame(() => renderVideoOverlay(report));
     }
 
     // Subtab 2: Spatial Heatmap (real GenD-CLIP peak face + overlay)
@@ -350,10 +374,16 @@
     }).join("");
   }
 
-  // Real-time JSONL Bounding-Box Overlay for Qwen-2B Full-AI MV Case
+  // ---------------------------------------------------------------------------
+  // Real-time Bounding-Box Overlay (Live YuNet ONNX or raw JSONL frames)
+  // ---------------------------------------------------------------------------
   function renderVideoOverlay(report) {
     const canvas = el.overlayCanvas;
-    if (!report || !Array.isArray(report.overlay_frames) || canvas.hidden) return;
+    if (!report || canvas.hidden) return;
+    const isLiveBoxes = Array.isArray(report.live_boxes) && report.live_boxes.length > 0;
+    const isRawOverlay = Array.isArray(report.overlay_frames) && report.overlay_frames.length > 0;
+    if (!isLiveBoxes && !isRawOverlay) return;
+
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
     const dpr = window.devicePixelRatio || 1;
@@ -367,182 +397,455 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cw, ch);
 
-    // Exact fitted video display rectangle (object-fit: contain)
-    const vw = report.video_width || 1280;
-    const vh = report.video_height || 720;
+    const vw = el.verifyVideo.videoWidth || report.video_width || 1280;
+    const vh = el.verifyVideo.videoHeight || report.video_height || 720;
     const scale = Math.min(cw / vw, ch / vh);
     const dw = vw * scale, dh = vh * scale;
     const ox = (cw - dw) / 2, oy = (ch - dh) / 2;
-
     const curT = el.verifyVideo.currentTime || 0;
+
+    if (isLiveBoxes) {
+      // Sleek live YuNet + ONNX badge
+      const badge = `YuNet + GenD-CLIP · 实时 ONNX 追踪`;
+      ctx.font = '600 12px "Microsoft YaHei", sans-serif';
+      const bw = ctx.measureText(badge).width + 24;
+      ctx.fillStyle = "rgba(18, 23, 34, 0.78)";
+      ctx.beginPath(); ctx.roundRect(ox + 12, oy + 12, bw, 26, 6); ctx.fill();
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath(); ctx.arc(ox + 23, oy + 25, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText(badge, ox + 32, oy + 29.5);
+
+      const frames = report.live_boxes;
+      let best = frames[0], bestDiff = 999;
+      for (let i = 0; i < frames.length; i++) {
+        const diff = Math.abs(frames[i].t - curT);
+        if (diff < bestDiff) { bestDiff = diff; best = frames[i]; }
+      }
+      if (best && bestDiff <= 1.2 && Array.isArray(best.faces)) {
+        const roleColors = { alert: "#ef4444", warn: "#f59e0b", safe: "#22c55e", other: "#94a3b8" };
+        best.faces.forEach((f) => {
+          const [nx, ny, nw, nh] = f.bbox;
+          const bx = ox + nx * dw;
+          const by = oy + ny * dh;
+          const boxW = nw * dw;
+          const boxH = nh * dh;
+          const col = roleColors[f.role] || "#94a3b8";
+
+          ctx.strokeStyle = col;
+          ctx.lineWidth = f.role === "other" ? 1.5 : 2.2;
+          ctx.strokeRect(bx, by, boxW, boxH);
+
+          if (f.role !== "other") {
+            const cl = Math.min(16, boxW * 0.22, boxH * 0.22);
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(bx, by + cl); ctx.lineTo(bx, by); ctx.lineTo(bx + cl, by);
+            ctx.moveTo(bx + boxW - cl, by); ctx.lineTo(bx + boxW, by); ctx.lineTo(bx + boxW, by + cl);
+            ctx.moveTo(bx + boxW, by + boxH - cl); ctx.lineTo(bx + boxW, by + boxH); ctx.lineTo(bx + boxW - cl, by + boxH);
+            ctx.moveTo(bx + cl, by + boxH); ctx.lineTo(bx, by + boxH); ctx.lineTo(bx, by + boxH - cl);
+            ctx.stroke();
+          }
+
+          if (f.label) {
+            ctx.font = '600 11.5px "Microsoft YaHei", sans-serif';
+            const tw = ctx.measureText(f.label).width + 16;
+            const lx = Math.max(ox + 6, Math.min(bx, ox + dw - tw - 6));
+            const ly = by - 26 > oy + 42 ? by - 26 : Math.min(oy + dh - 26, by + boxH + 6);
+            ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+            ctx.beginPath(); ctx.roundRect(lx, ly, tw, 22, 5); ctx.fill();
+            ctx.fillStyle = col;
+            ctx.beginPath(); ctx.roundRect(lx, ly, 4, 22, 2); ctx.fill();
+            ctx.fillStyle = "#1b2333";
+            ctx.fillText(f.label, lx + 10, ly + 15);
+          }
+        });
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Legacy raw overlay_frames path
     const frames = report.overlay_frames;
-    let best = frames[0];
-    let bestDiff = 999;
+    let best = frames[0], bestDiff = 999;
     for (let i = 0; i < frames.length; i++) {
       const diff = Math.abs(frames[i].t - curT);
       if (diff < bestDiff) { bestDiff = diff; best = frames[i]; }
     }
-
-    // Subtle top-left Qwen-2B full-video AI badge
-    const badge = `Qwen-2B 全片 AI 率 ${((report.qwen_full_ai_prob || 0.854) * 100).toFixed(1)}%`;
-    ctx.font = '600 12px "Microsoft YaHei", sans-serif';
-    const bw = ctx.measureText(badge).width + 22;
-    ctx.fillStyle = "rgba(18, 23, 34, 0.78)";
-    ctx.beginPath(); ctx.roundRect(ox + 12, oy + 12, bw, 26, 6); ctx.fill();
-    ctx.fillStyle = "#f87171";
-    ctx.beginPath(); ctx.arc(ox + 23, oy + 25, 3.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillText(badge, ox + 32, oy + 29.5);
-
     if (best && bestDiff <= 0.35 && best.matches && best.matches.length) {
       best.matches.forEach((m) => {
         const [x, y, w, h] = m.xywh;
-        const bx = ox + x * scale;
-        const by = oy + y * scale;
-        const boxW = w * scale;
-        const boxH = h * scale;
-        const isElon = m.name === "Elon Musk";
-        const col = isElon ? "#ef4444" : "#f59e0b";
-
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 2.2;
-        ctx.strokeRect(bx, by, boxW, boxH);
-
-        const cl = Math.min(16, boxW * 0.22, boxH * 0.22);
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.moveTo(bx, by + cl); ctx.lineTo(bx, by); ctx.lineTo(bx + cl, by);
-        ctx.moveTo(bx + boxW - cl, by); ctx.lineTo(bx + boxW, by); ctx.lineTo(bx + boxW, by + cl);
-        ctx.moveTo(bx + boxW, by + boxH - cl); ctx.lineTo(bx + boxW, by + boxH); ctx.lineTo(bx + boxW - cl, by + boxH);
-        ctx.moveTo(bx + cl, by + boxH); ctx.lineTo(bx, by + boxH); ctx.lineTo(bx, by + boxH - cl);
-        ctx.stroke();
-
-        const tag = `${m.name} · AI 侵权 · cos ${m.cos.toFixed(2)}`;
-        ctx.font = '600 12px "Microsoft YaHei", sans-serif';
-        const tw = ctx.measureText(tag).width + 18;
-        const lx = Math.max(ox + 6, Math.min(bx, ox + dw - tw - 6));
-        const ly = by - 28 > oy + 6 ? by - 28 : by + boxH + 6;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-        ctx.beginPath(); ctx.roundRect(lx, ly, tw, 24, 5); ctx.fill();
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.roundRect(lx, ly, 4, 24, 2); ctx.fill();
-        ctx.fillStyle = "#1b2333";
-        ctx.fillText(tag, lx + 11, ly + 16);
+        const bx = ox + x * scale, by = oy + y * scale, boxW = w * scale, boxH = h * scale;
+        const col = m.name === "Elon Musk" ? "#ef4444" : "#f59e0b";
+        ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.strokeRect(bx, by, boxW, boxH);
       });
     }
     ctx.restore();
   }
 
-  function drawQwenTimelineChart(frames, aiProb, duration, curT) {
+  // ---------------------------------------------------------------------------
+  // Unified Interactive High-DPI Timeline Chart (All 5 Presets + Live Upload)
+  // ---------------------------------------------------------------------------
+  function renderChartLegend(report) {
+    if (!report) return;
+    const chips = [];
+    if (report.qwen_series) {
+      const q = report.qwen_series;
+      chips.push({ key: null, label: `Qwen-2B 全片 AI 率 (${(q.full_ai_prob * 100).toFixed(1)}%)`, swatch: "line", col: "#c02a22" });
+      chips.push({ key: "elon", label: "Elon Musk 相似度", swatch: "dot", col: "#2b47c9", on: state.chartToggles.elon });
+      chips.push({ key: "jensen", label: "Jensen Huang 相似度", swatch: "dot", col: "#237853", on: state.chartToggles.jensen });
+      chips.push({ key: null, label: "告警阈值 τ=0.50", swatch: "dashed", col: "#a0640f" });
+    } else if (Array.isArray(report.live_series)) {
+      const thr = report.threshold || 0.5274;
+      chips.push({ key: null, label: "GenD-CLIP 实时平滑曲线", swatch: "line", col: "#c02a22" });
+      chips.push({ key: "raw", label: "单帧原始得分", swatch: "dashed", col: "#8b98b0", on: state.chartToggles.raw });
+      if (report.has_ref) {
+        chips.push({ key: "idCos", label: "ArcFace 身份相似度", swatch: "dot", col: "#2b47c9", on: state.chartToggles.idCos });
+      }
+      chips.push({ key: null, label: `阈值 τ=${thr.toFixed(2)}`, swatch: "dashed", col: "#a0640f" });
+    } else if (Array.isArray(report.chart_series)) {
+      const thr = report.threshold || 0.5274;
+      chips.push({ key: null, label: "TrackTempoNet 时序校准", swatch: "line", col: "#c02a22" });
+      chips.push({ key: "raw", label: "Baseline 0 单帧原分", swatch: "dashed", col: "#8b98b0", on: state.chartToggles.raw });
+      chips.push({ key: null, label: "可疑篡改时段", swatch: "band", col: "rgba(192,42,34,0.16)" });
+      chips.push({ key: null, label: `阈值 τ=${thr.toFixed(2)}`, swatch: "dashed", col: "#a0640f" });
+    }
+
+    el.chartLegend.innerHTML = chips.map((c) => {
+      const swCls = c.swatch === "dashed" ? "is-dashed" : c.swatch === "band" ? "is-band" : c.swatch === "dot" ? "is-dot" : "";
+      const toggleCls = c.key ? ` is-toggle${c.on === false ? " is-off" : ""}` : "";
+      const attrs = c.key ? ` data-toggle="${c.key}" title="点击显示/隐藏该曲线"` : "";
+      return `<button type="button" class="legend-chip${toggleCls}"${attrs}><i class="legend-swatch ${swCls}" style="--sw:${c.col}"></i><span>${c.label}</span></button>`;
+    }).join("");
+
+    el.chartLegend.querySelectorAll("[data-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.toggle;
+        state.chartToggles[k] = !state.chartToggles[k];
+        renderChartLegend(state.activeReport);
+        renderInteractiveTimeline();
+      });
+    });
+  }
+
+  function _nearestPoint(arr, t) {
+    if (!arr || !arr.length) return null;
+    let lo = 0, hi = arr.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid].t < t) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(arr[lo - 1].t - t) < Math.abs(arr[lo].t - t)) return arr[lo - 1];
+    return arr[lo];
+  }
+
+  function renderInteractiveTimeline() {
+    const report = state.activeReport;
     const canvas = el.liveTimelineCanvas;
-    const rect = canvas.parentElement.getBoundingClientRect();
+    if (!report || el.liveChartBox.hidden || el.subtabTimeline.hidden) return;
+    const rect = el.chartStage.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
+
     const dpr = window.devicePixelRatio || 1;
-    const cw = Math.max(320, Math.floor(rect.width)), ch = Math.max(150, Math.floor(rect.height));
-    canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr);
+    const cw = Math.floor(rect.width), ch = Math.floor(rect.height);
+    if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+      canvas.width = Math.floor(cw * dpr);
+      canvas.height = Math.floor(ch * dpr);
+    }
     const ctx = canvas.getContext("2d");
+    ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cw, ch);
 
-    const pad = { top: 24, right: 16, bottom: 24, left: 38 };
-    const pw = cw - pad.left - pad.right, ph = ch - pad.top - pad.bottom;
-    const xOf = (t) => pad.left + (t / Math.max(0.1, duration)) * pw;
+    const pad = { top: 16, right: 16, bottom: 26, left: 42 };
+    const pw = Math.max(40, cw - pad.left - pad.right);
+    const ph = Math.max(40, ch - pad.top - pad.bottom);
+
+    const isQwen = Boolean(report.qwen_series);
+    const isLive = Array.isArray(report.live_series);
+    const series = isLive ? report.live_series : (report.chart_series || []);
+    const duration = Math.max(
+      0.5,
+      Number(isQwen ? report.qwen_series.duration_sec : report.duration_sec) ||
+        (el.verifyVideo.duration && Number.isFinite(el.verifyVideo.duration) ? el.verifyVideo.duration : 10)
+    );
+    const curT = Math.max(0, Math.min(duration, el.verifyVideo.currentTime || 0));
+    el.chartTimeBadge.textContent = `${fmtSec(curT)} / ${fmtSec(duration)}`;
+
+    const xOf = (t) => pad.left + (Math.max(0, Math.min(duration, t)) / duration) * pw;
     const yOf = (v) => pad.top + (1 - Math.max(0, Math.min(1, v))) * ph;
+    const tOfX = (x) => Math.max(0, Math.min(duration, ((x - pad.left) / pw) * duration));
+    state.chartGeom = { pad, pw, ph, cw, ch, duration, xOf, yOf, tOfX };
 
-    // Legend top row
-    ctx.font = '11.5px "Microsoft YaHei", sans-serif';
-    const items = [
-      { col: "#c02a22", txt: `Qwen-2B 全片 AI 率 (${(aiProb * 100).toFixed(1)}%)` },
-      { col: "#2b47c9", txt: "Elon Musk 相似度" },
-      { col: "#237853", txt: "Jensen Huang 相似度" },
-    ];
-    let lx = pad.left;
-    items.forEach((it) => {
-      ctx.fillStyle = it.col;
-      ctx.beginPath(); ctx.arc(lx + 4, 10, 3.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#4b5568";
-      ctx.fillText(it.txt, lx + 12, 14);
-      lx += ctx.measureText(it.txt).width + 26;
-    });
-
-    // Horizontal rules
-    ctx.strokeStyle = "#edf0f5"; ctx.lineWidth = 1;
-    ctx.font = '11px "Consolas", sans-serif'; ctx.fillStyle = "#80899c";
-    [0, 0.5, 1].forEach((v) => {
+    // Horizontal gridlines & Y labels
+    ctx.font = '11px "Cascadia Mono", "Consolas", monospace';
+    ctx.textAlign = "right";
+    [0, 0.25, 0.5, 0.75, 1.0].forEach((v) => {
       const y = yOf(v);
-      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(cw - pad.right, y); ctx.stroke();
-      ctx.fillText(`${Math.round(v * 100)}%`, 2, y + 3.5);
+      ctx.strokeStyle = v === 0 ? "#d9dfea" : "#eef1f6";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + pw, y); ctx.stroke();
+      if (v === 0 || v === 0.5 || v === 1.0) {
+        ctx.fillStyle = "#80899c";
+        ctx.fillText(`${Math.round(v * 100)}%`, pad.left - 7, y + 3.5);
+      }
     });
 
-    // Full-video AI band
-    const yAi = yOf(aiProb);
-    ctx.fillStyle = "rgba(192, 42, 34, 0.08)";
-    ctx.fillRect(pad.left, yAi, pw, ph - (yAi - pad.top));
-    ctx.strokeStyle = "#c02a22"; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(pad.left, yAi); ctx.lineTo(cw - pad.right, yAi); ctx.stroke();
-
-    // Real Elon & Jensen match bars from JSONL
-    frames.forEach((fr) => {
-      const x = xOf(fr.t);
-      if (fr.scene_change) {
-        ctx.strokeStyle = "rgba(181, 188, 201, 0.45)"; ctx.lineWidth = 1;
+    // Vertical gridlines & X labels
+    const xTicks = 5;
+    ctx.textAlign = "center";
+    for (let i = 0; i <= xTicks; i++) {
+      const t = (duration * i) / xTicks;
+      const x = xOf(t);
+      if (i > 0 && i < xTicks) {
+        ctx.strokeStyle = "#f2f4f8";
+        ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + ph); ctx.stroke();
       }
-      (fr.matches || []).forEach((m) => {
-        ctx.fillStyle = m.name === "Elon Musk" ? "#2b47c9" : "#237853";
-        ctx.beginPath(); ctx.arc(x, yOf(m.cos), 2.8, 0, Math.PI * 2); ctx.fill();
-      });
-    });
-
-    // Playhead
-    const px = xOf(curT);
-    ctx.strokeStyle = "#1b2333"; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, pad.top + ph); ctx.stroke();
-
-    for (let i = 0; i <= 4; i++) {
-      const t = (duration * i) / 4;
       ctx.fillStyle = "#80899c";
-      ctx.fillText(`${t.toFixed(1)}s`, Math.min(cw - 34, Math.max(pad.left, xOf(t) - 12)), ch - 6);
+      const lbl = duration >= 60 ? fmtSec(t) : `${t.toFixed(1)}s`;
+      const lx = i === 0 ? Math.max(pad.left + 12, x) : i === xTicks ? Math.min(cw - 18, x) : x;
+      ctx.fillText(lbl, lx, ch - 8);
     }
+
+    const intervals = (report.tracklets || []).flatMap((tr) => tr.intervals || []);
+
+    if (isQwen) {
+      const q = report.qwen_series;
+      // Soft crimson wash below Qwen full-AI rate
+      const yAi = yOf(q.full_ai_prob);
+      const grad = ctx.createLinearGradient(0, yAi, 0, pad.top + ph);
+      grad.addColorStop(0, "rgba(192, 42, 34, 0.13)");
+      grad.addColorStop(1, "rgba(192, 42, 34, 0.01)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(pad.left, yAi, pw, pad.top + ph - yAi);
+
+      // Scene cut vertical markers
+      (q.cuts || []).forEach((ct) => {
+        const cx = xOf(ct);
+        ctx.save();
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(cx, pad.top); ctx.lineTo(cx, pad.top + ph); ctx.stroke();
+        ctx.restore();
+      });
+
+      // Threshold line (0.50)
+      const yThr = yOf(q.threshold || 0.50);
+      ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#a0640f"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(pad.left, yThr); ctx.lineTo(pad.left + pw, yThr); ctx.stroke();
+      ctx.restore();
+
+      // Qwen full-video AI rate line
+      ctx.strokeStyle = "#c02a22"; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.moveTo(pad.left, yAi); ctx.lineTo(pad.left + pw, yAi); ctx.stroke();
+
+      // Helper to draw discontinuous shots cleanly (break line if gap > 0.45s)
+      const drawTrack = (pts, color, shape) => {
+        if (!pts || !pts.length) return;
+        ctx.strokeStyle = color; ctx.lineWidth = 1.65;
+        ctx.beginPath();
+        let prevT = -99;
+        pts.forEach((p) => {
+          const x = xOf(p.t), y = yOf(p.cos);
+          if (p.t - prevT > 0.45) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+          prevT = p.t;
+        });
+        ctx.stroke();
+        ctx.fillStyle = color;
+        pts.forEach((p) => {
+          const x = xOf(p.t), y = yOf(p.cos);
+          if (shape === "square") ctx.fillRect(x - 2.3, y - 2.3, 4.6, 4.6);
+          else { ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill(); }
+        });
+      };
+
+      if (state.chartToggles.elon) drawTrack(q.elon, "#2b47c9", "circle");
+      if (state.chartToggles.jensen) drawTrack(q.jensen, "#237853", "square");
+    } else if (series.length > 1) {
+      // Shaded suspicious intervals
+      intervals.forEach((iv) => {
+        const x1 = xOf(iv.t_start), x2 = xOf(iv.t_end);
+        ctx.fillStyle = "rgba(192, 42, 34, 0.11)";
+        ctx.fillRect(x1, pad.top, Math.max(2, x2 - x1), ph);
+        ctx.strokeStyle = "rgba(192, 42, 34, 0.25)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, pad.top); ctx.lineTo(x1, pad.top + ph);
+        ctx.moveTo(x2, pad.top); ctx.lineTo(x2, pad.top + ph);
+        ctx.stroke();
+      });
+
+      // Threshold line
+      const thr = report.threshold || 0.5274;
+      const yThr = yOf(thr);
+      ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#a0640f"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(pad.left, yThr); ctx.lineTo(pad.left + pw, yThr); ctx.stroke();
+      ctx.restore();
+
+      // Baseline 0 / Single-frame raw score (dashed slate)
+      if (state.chartToggles.raw) {
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "rgba(130, 145, 170, 0.78)";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        series.forEach((pt, i) => {
+          const x = xOf(pt.t), y = yOf(pt.raw ?? pt.smooth);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Optional live ArcFace cosine curve
+      if (isLive && report.has_ref && state.chartToggles.idCos) {
+        const cosPts = series.filter((pt) => pt.id_cos !== null && pt.id_cos !== undefined);
+        if (cosPts.length > 1) {
+          ctx.strokeStyle = "#2b47c9"; ctx.lineWidth = 1.65;
+          ctx.beginPath();
+          cosPts.forEach((pt, i) => {
+            const x = xOf(pt.t), y = yOf(Math.max(0, pt.id_cos));
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.fillStyle = "#2b47c9";
+          cosPts.forEach((pt) => {
+            ctx.beginPath(); ctx.arc(xOf(pt.t), yOf(Math.max(0, pt.id_cos)), 2.5, 0, Math.PI * 2); ctx.fill();
+          });
+        }
+      }
+
+      // Soft crimson gradient under primary smooth curve
+      const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + ph);
+      grad.addColorStop(0, "rgba(192, 42, 34, 0.14)");
+      grad.addColorStop(1, "rgba(192, 42, 34, 0.0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      series.forEach((pt, i) => {
+        const x = xOf(pt.t), y = yOf(pt.smooth);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(xOf(series[series.length - 1].t), pad.top + ph);
+      ctx.lineTo(xOf(series[0].t), pad.top + ph);
+      ctx.closePath();
+      ctx.fill();
+
+      // Primary smooth curve (TrackTempoNet or Live GenD-CLIP)
+      ctx.strokeStyle = "#c02a22";
+      ctx.lineWidth = 2.3;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      series.forEach((pt, i) => {
+        const x = xOf(pt.t), y = yOf(pt.smooth);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      if (isLive) {
+        ctx.fillStyle = "#c02a22";
+        series.forEach((pt) => {
+          ctx.beginPath(); ctx.arc(xOf(pt.t), yOf(pt.smooth), 2.8, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+    }
+
+    // Live Video Playhead Cursor
+    const px = xOf(curT);
+    ctx.strokeStyle = "#2b47c9";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, pad.top + ph); ctx.stroke();
+    ctx.fillStyle = "#2b47c9";
+    ctx.beginPath();
+    ctx.moveTo(px - 4.5, pad.top - 1); ctx.lineTo(px + 4.5, pad.top - 1); ctx.lineTo(px, pad.top + 6);
+    ctx.closePath(); ctx.fill();
+
+    // Hover Crosshair + Active Point Rings + Floating Tooltip
+    if (state.chartHoverX !== null && state.chartHoverX >= pad.left && state.chartHoverX <= pad.left + pw) {
+      const ht = tOfX(state.chartHoverX);
+      const hx = xOf(ht);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(27, 35, 51, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, pad.top); ctx.lineTo(hx, pad.top + ph); ctx.stroke();
+      ctx.restore();
+
+      const rows = [];
+      let inAlert = false;
+      if (isQwen) {
+        const q = report.qwen_series;
+        inAlert = true;
+        rows.push({ col: "#c02a22", lbl: "Qwen-2B 全片 AI 率", val: `${(q.full_ai_prob * 100).toFixed(1)}%` });
+        const pe = _nearestPoint(q.elon, ht);
+        if (pe && Math.abs(pe.t - ht) <= 0.35 && state.chartToggles.elon) {
+          ctx.fillStyle = "#fff"; ctx.strokeStyle = "#2b47c9"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(xOf(pe.t), yOf(pe.cos), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          rows.push({ col: "#2b47c9", lbl: "Elon Musk cos", val: pe.cos.toFixed(3) });
+        }
+        const pj = _nearestPoint(q.jensen, ht);
+        if (pj && Math.abs(pj.t - ht) <= 0.35 && state.chartToggles.jensen) {
+          ctx.fillStyle = "#fff"; ctx.strokeStyle = "#237853"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(xOf(pj.t), yOf(pj.cos), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          rows.push({ col: "#237853", lbl: "Jensen Huang cos", val: pj.cos.toFixed(3) });
+        }
+        if (rows.length === 1) rows.push({ col: "#80899c", lbl: "当前帧名人匹配", val: "未入镜 / 侧脸" });
+      } else if (series.length > 0) {
+        const pt = _nearestPoint(series, ht);
+        if (pt) {
+          const thr = report.threshold || 0.5274;
+          inAlert = intervals.some((iv) => ht >= iv.t_start - 0.05 && ht <= iv.t_end + 0.05) || pt.smooth >= thr;
+          ctx.fillStyle = "#fff"; ctx.strokeStyle = "#c02a22"; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.arc(xOf(pt.t), yOf(pt.smooth), 4.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          rows.push({ col: "#c02a22", lbl: isLive ? "GenD-CLIP 平滑分" : "TrackTempoNet", val: `${(pt.smooth * 100).toFixed(1)}%` });
+          if (state.chartToggles.raw && pt.raw !== undefined) {
+            ctx.fillStyle = "#fff"; ctx.strokeStyle = "#8b98b0"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(xOf(pt.t), yOf(pt.raw), 3.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            rows.push({ col: "#8b98b0", lbl: isLive ? "单帧原始分" : "Baseline 0", val: `${(pt.raw * 100).toFixed(1)}%` });
+          }
+          if (isLive && report.has_ref && state.chartToggles.idCos && pt.id_cos !== null && pt.id_cos !== undefined) {
+            ctx.fillStyle = "#fff"; ctx.strokeStyle = "#2b47c9"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(xOf(pt.t), yOf(Math.max(0, pt.id_cos)), 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            rows.push({ col: "#2b47c9", lbl: "ArcFace 相似度", val: `cos ${pt.id_cos.toFixed(3)}` });
+          }
+        }
+      }
+
+      el.chartTooltip.innerHTML = `
+        <div class="tt-head">
+          <span class="num">${fmtSec(ht)}</span>
+          <span class="tt-badge ${inAlert ? "is-alert" : "is-safe"}">${inAlert ? "越界告警" : "正常区间"}</span>
+        </div>
+        ${rows.map((r) => `<div class="tt-row"><span class="tt-lbl"><i class="tt-dot" style="background:${r.col}"></i>${r.lbl}</span><span class="tt-val num">${r.val}</span></div>`).join("")}
+      `;
+      el.chartTooltip.hidden = false;
+      const ttW = el.chartTooltip.offsetWidth || 180;
+      const tx = hx + 14 + ttW > cw - 8 ? Math.max(8, hx - ttW - 14) : hx + 14;
+      el.chartTooltip.style.transform = `translate3d(${Math.round(tx)}px, 0, 0)`;
+    } else {
+      el.chartTooltip.hidden = true;
+    }
+
+    ctx.restore();
   }
 
-  function drawLiveSeriesChart(series, threshold, duration) {
-    const canvas = el.liveTimelineCanvas;
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    const cw = Math.max(300, Math.floor(rect.width)), ch = Math.max(150, Math.floor(rect.height));
-    canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr);
-    const ctx = canvas.getContext("2d");
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cw, ch);
-
-    const pad = { top: 14, right: 16, bottom: 24, left: 38 };
-    const pw = cw - pad.left - pad.right, ph = ch - pad.top - pad.bottom;
-    const xOf = (t) => pad.left + (t / Math.max(0.1, duration)) * pw;
-    const yOf = (v) => pad.top + (1 - Math.max(0, Math.min(1, v))) * ph;
-
-    ctx.strokeStyle = "#edf0f5"; ctx.lineWidth = 1;
-    ctx.font = '11px "Consolas", sans-serif'; ctx.fillStyle = "#80899c";
-    [0, 0.5, 1].forEach((v) => {
-      const y = yOf(v);
-      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(cw - pad.right, y); ctx.stroke();
-      ctx.fillText(`${Math.round(v * 100)}%`, 2, y + 3.5);
-    });
-
-    const yThr = yOf(threshold);
-    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#a0640f";
-    ctx.beginPath(); ctx.moveTo(pad.left, yThr); ctx.lineTo(cw - pad.right, yThr); ctx.stroke();
-    ctx.restore();
-
-    if (series.length > 1) {
-      ctx.strokeStyle = "#c02a22"; ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      series.forEach((pt, i) => (i === 0 ? ctx.moveTo(xOf(pt.t), yOf(pt.smooth)) : ctx.lineTo(xOf(pt.t), yOf(pt.smooth))));
-      ctx.stroke();
-    }
-    for (let i = 0; i <= 4; i++) {
-      const t = (duration * i) / 4;
-      ctx.fillText(`${t.toFixed(1)}s`, Math.min(cw - 34, Math.max(pad.left, xOf(t) - 12)), ch - 6);
-    }
+  function startPlayheadLoop() {
+    if (state.rafId !== null) return;
+    const step = () => {
+      if (state.activeTab === "verify" && state.activeReport) {
+        if (!el.liveChartBox.hidden && !el.subtabTimeline.hidden) renderInteractiveTimeline();
+        if (!el.overlayCanvas.hidden) renderVideoOverlay(state.activeReport);
+      }
+      if (!el.verifyVideo.paused && !el.verifyVideo.ended) {
+        state.rafId = requestAnimationFrame(step);
+      } else {
+        state.rafId = null;
+      }
+    };
+    state.rafId = requestAnimationFrame(step);
   }
 
   // ---------------------------------------------------------------------------
@@ -737,8 +1040,51 @@
         el.subtabTimeline.hidden = k !== "timeline";
         el.subtabHeatmap.hidden = k !== "heatmap";
         el.subtabArch.hidden = k !== "arch";
-        el.subTabHint.textContent = k === "timeline" ? "点击图表可放大查看" : k === "heatmap" ? "拖动滑块对比伪造聚焦区" : "来源：仓库 5 组定量实验报告";
+        el.subTabHint.textContent = k === "timeline" ? "悬停读数 · 点击或拖动曲线跳转视频" : k === "heatmap" ? "拖动滑块对比伪造聚焦区" : "来源：仓库 5 组定量实验报告";
+        if (k === "timeline") requestAnimationFrame(() => renderInteractiveTimeline());
       });
+    });
+
+    // Interactive Chart Mouse Hover + Click/Drag Video Scrubbing
+    const seekFromChartClientX = (clientX) => {
+      if (!state.chartGeom) return;
+      const rect = el.chartStage.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const targetT = state.chartGeom.tOfX(x);
+      el.verifyVideo.currentTime = targetT;
+      state.chartHoverX = x;
+      renderInteractiveTimeline();
+      if (!el.overlayCanvas.hidden) renderVideoOverlay(state.activeReport);
+    };
+    el.chartStage.addEventListener("pointerdown", (e) => {
+      state.chartDragging = true;
+      el.chartStage.setPointerCapture(e.pointerId);
+      seekFromChartClientX(e.clientX);
+    });
+    el.chartStage.addEventListener("pointermove", (e) => {
+      const rect = el.chartStage.getBoundingClientRect();
+      state.chartHoverX = e.clientX - rect.left;
+      if (state.chartDragging) {
+        seekFromChartClientX(e.clientX);
+      } else {
+        renderInteractiveTimeline();
+      }
+    });
+    el.chartStage.addEventListener("pointerup", () => { state.chartDragging = false; });
+    el.chartStage.addEventListener("pointerleave", () => {
+      state.chartDragging = false;
+      state.chartHoverX = null;
+      el.chartTooltip.hidden = true;
+      renderInteractiveTimeline();
+    });
+    el.btnViewRawTimeline.addEventListener("click", () => {
+      if (state.activeReport?.timeline_url) openLightbox(state.activeReport.timeline_url);
+    });
+    window.addEventListener("resize", () => {
+      if (state.activeTab === "verify" && state.activeReport) {
+        renderInteractiveTimeline();
+        if (!el.overlayCanvas.hidden) renderVideoOverlay(state.activeReport);
+      }
     });
 
     // Heatmap Interactive Blend & Lightbox
@@ -753,14 +1099,22 @@
     el.btnCloseLightbox.addEventListener("click", () => { el.lightbox.hidden = true; });
     el.lightbox.addEventListener("click", (e) => { if (e.target === el.lightbox) el.lightbox.hidden = true; });
 
-    // Only run lightweight overlay sync when a report explicitly supplies raw overlay_frames (not needed for pre-rendered 30fps MP4s)
+    // Video <-> Timeline Playhead & Live Overlay Sync
+    el.verifyVideo.addEventListener("play", () => startPlayheadLoop());
     el.verifyVideo.addEventListener("timeupdate", () => {
-      const r = state.activeReport;
-      if (r && Array.isArray(r.overlay_frames) && state.activeTab === "verify") {
-        renderVideoOverlay(r);
-        if (!el.liveChartBox.hidden) {
-          drawQwenTimelineChart(r.overlay_frames, r.qwen_full_ai_prob || 0.854, r.duration_sec || 20, el.verifyVideo.currentTime || 0);
-        }
+      if (state.activeTab !== "verify" || !state.activeReport) return;
+      if (!el.liveChartBox.hidden && !el.subtabTimeline.hidden) renderInteractiveTimeline();
+      if (!el.overlayCanvas.hidden) renderVideoOverlay(state.activeReport);
+    });
+    el.verifyVideo.addEventListener("seeked", () => {
+      if (state.activeTab !== "verify" || !state.activeReport) return;
+      if (!el.liveChartBox.hidden && !el.subtabTimeline.hidden) renderInteractiveTimeline();
+      if (!el.overlayCanvas.hidden) renderVideoOverlay(state.activeReport);
+    });
+    el.verifyVideo.addEventListener("loadedmetadata", () => {
+      if (state.activeTab === "verify" && state.activeReport) {
+        renderInteractiveTimeline();
+        if (!el.overlayCanvas.hidden) renderVideoOverlay(state.activeReport);
       }
     });
 
@@ -834,7 +1188,7 @@
       if (!state.liveVideoFile) { showToast("请先选择一段本地视频"); return; }
       el.modalVerify.hidden = true;
       switchMainTab("verify");
-      el.verifyBusyText.textContent = "正在调用本机 GenD-CLIP + ArcFace ONNX 执行推理…";
+      el.verifyBusyText.textContent = "正在调用本机 YuNet + GenD-CLIP + ArcFace ONNX 实时推理…";
       el.verifyBusyOverlay.hidden = false;
 
       const fd = new FormData();
