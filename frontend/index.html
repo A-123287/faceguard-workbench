@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>视界哨兵 FaceGuard · 肖像侵权检测与 1:N 溯源工作台</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Subtle Moyin Ink Horizon Backdrop -->
+    <svg class="ink-backdrop" viewBox="0 0 1440 240" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 184 Q280 128 580 172 T1120 152 T1440 176 L1440 240 L0 240 Z" fill="#6a7a99" opacity="0.11"/>
+      <path d="M0 212 Q400 166 780 200 T1440 186 L1440 240 L0 240 Z" fill="#46557a" opacity="0.09"/>
+    </svg>
+
+    <!-- Single-Row Ultra-Clean Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="#top" class="brand" id="brandLink">
+          <span class="brand-seal" aria-hidden="true">鉴</span>
+          <span class="brand-text">
+            <strong>视界哨兵</strong>
+            <small>FaceGuard</small>
+          </span>
+        </a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <nav class="main-tabs" id="mainTabs" role="tablist" aria-label="主工作区">
+          <button type="button" class="is-active" data-tab="verify" role="tab" aria-selected="true">肖像核查</button>
+          <button type="button" data-tab="attribute" role="tab" aria-selected="false">1:N 人物库溯源</button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Neyman-Pearson Operating Mode Switch -->
+        <div class="mode-switch" id="modeSwitch" role="group" aria-label="误报控制档位">
+          <button type="button" class="is-active" data-mode="balanced_5pct" title="Neyman-Pearson 均衡档位 τ=0.527">均衡 5% FPR</button>
+          <button type="button" data-mode="strict_1pct" title="Neyman-Pearson 严格低误报档位 τ=0.917">严格 1% FPR</button>
+        </div>
+
+        <button type="button" class="btn btn-quiet" id="btnOpenVerifyModal">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>上传核查</span>
+        </button>
+
+        <div class="menu-wrap" id="exportMenuWrap">
+          <button type="button" class="btn btn-primary" id="btnExportMenu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span>导出报告</span>
+          </button>
+          <div class="pop-menu" id="exportMenuPop" hidden>
+            <button type="button" data-export="html">
+              <strong>HTML 独立报告</strong>
+              <small>含结论卡片、对比折线与热力图，可打印</small>
+            </button>
+            <button type="button" data-export="md">
+              <strong>Markdown 文本报告</strong>
+              <small>轻量化结构文本，适合归档与论文附录</small>
+            </button>
+            <button type="button" data-export="json">
+              <strong>JSON 原始数据</strong>
+              <small>完整轨迹五态与校准概率字段</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== TAB 1: PORTRAIT VERIFICATION ==================== -->
+    <main class="workspace" id="panelVerify">
+      <!-- Airy Preset Case Bar -->
+      <div class="subbar">
+        <div class="case-pills" id="casePills" role="tablist" aria-label="预置答辩案例">
+          <!-- Dynamically populated from /api/presets -->
+        </div>
+        <div class="subbar-meta">
+          <span class="meta-pill" id="modeStatusPill">定向肖像维权</span>
+          <span class="meta-muted" id="engineStatusText">GenD-CLIP · TrackTempoNet</span>
+        </div>
+      </div>
+
+      <!-- Quiet 4-Metric Porcelain Summary Strip -->
+      <section class="summary-strip sheet" aria-label="鉴定概览">
+        <div class="metric" id="metricVerdict">
+          <span class="metric-label">鉴定结论</span>
+          <strong class="metric-value" id="valVerdict">加载中…</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">可疑篡改时段</span>
+          <strong class="metric-value num" id="valIntervals">—</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">轨迹伪造概率</span>
+          <strong class="metric-value num" id="valFakeProb">—</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">目标身份匹配</span>
+          <strong class="metric-value num" id="valIdMatch">—</strong>
+        </div>
+      </section>
+
+      <!-- Clean 2-Column Stage -->
+      <div class="stage-grid">
+        <!-- Left Porcelain Sheet: Real Video + Multi-Evidence Switcher -->
+        <section class="sheet media-sheet">
+          <div class="video-wrap">
+            <div class="video-shell" id="verifyVideoShell">
+              <video id="verifyVideo" controls playsinline preload="metadata"></video>
+              <canvas id="overlayCanvas" class="video-overlay-canvas" hidden></canvas>
+              <div class="video-toggle" id="videoSourceToggle" hidden>
+                <button type="button" class="is-active" data-vsrc="annotated">标注视频</button>
+                <button type="button" data-vsrc="source">原始对照</button>
+              </div>
+              <div class="busy-overlay" id="verifyBusyOverlay" hidden>
+                <div class="busy-pill"><span class="spinner"></span><span id="verifyBusyText">正在执行 ONNX 实时推理…</span></div>
+              </div>
+            </div>
+            <p class="verdict-banner" id="headlineBanner"></p>
+          </div>
+
+          <!-- Clean Evidence Sub-Tabs -->
+          <div class="evidence-tabs-wrap">
+            <div class="sub-tabs" id="evidenceSubTabs" role="tablist">
+              <button type="button" class="is-active" data-subtab="timeline">时间轴风险对比</button>
+              <button type="button" data-subtab="heatmap">空间伪造热力图</button>
+              <button type="button" data-subtab="arch">四步流水线与指标</button>
+              <span class="sub-tab-hint" id="subTabHint">点击图表可放大查看</span>
+            </div>
+
+            <!-- Subtab 1: Real Timeline Comparison Plot (or live canvas chart) -->
+            <div class="subtab-body" id="subtabTimeline">
+              <div class="timeline-img-box" id="timelineImgBox">
+                <img id="timelineImg" alt="本系统 TrackTempoNet 与旧基线 B4 时间轴风险对比" />
+              </div>
+              <div class="live-chart-box" id="liveChartBox" hidden>
+                <canvas id="liveTimelineCanvas"></canvas>
+              </div>
+            </div>
+
+            <!-- Subtab 2: Real GenD-CLIP Forgery Heatmap with Interactive Blend -->
+            <div class="subtab-body" id="subtabHeatmap" hidden>
+              <div class="heatmap-stage">
+                <figure class="hm-card">
+                  <div class="hm-frame">
+                    <img id="hmOriginalImg" alt="峰值证据帧人脸" />
+                  </div>
+                  <figcaption>峰值帧对齐裁剪 <span class="num" id="hmPeakCaption">224×224</span></figcaption>
+                </figure>
+                <figure class="hm-card">
+                  <div class="hm-frame hm-blend-frame">
+                    <img id="hmBlendBase" alt="底图" />
+                    <img id="hmOverlayImg" alt="GenD-CLIP 伪造区域热力图" />
+                  </div>
+                  <figcaption class="hm-blend-bar">
+                    <span>异常热力图叠加强度</span>
+                    <input type="range" id="hmAlphaSlider" min="0" max="100" value="100" aria-label="热力图透明度" />
+                    <strong class="num" id="hmAlphaVal">100%</strong>
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+
+            <!-- Subtab 3: 4-Stage Pipeline & Verified Results -->
+            <div class="subtab-body" id="subtabArch" hidden>
+              <ol class="arch-steps">
+                <li>
+                  <span class="arch-num num">01</span>
+                  <div>
+                    <strong>YuNet + ArcFace 跨帧追踪</strong>
+                    <p>提取 5 点对齐双裁剪 (112/224) 与 6 维画质向量 q_t，构建独立人物轨迹。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="arch-num num">02</span>
+                  <div>
+                    <strong>GenD-CLIP 轻量微调 (自训模型 1)</strong>
+                    <p>冻结 99.9%+ CLIP 参数，仅微调 LayerNorm (0.05%) + 超球面度量损失，生成空间热力图。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="arch-num num">03</span>
+                  <div>
+                    <strong>TrackTempoNet 画质门控融合 (自训模型 2)</strong>
+                    <p>双向 GRU 融合 80 维时序与身份流，50% Reference Dropout 兼顾有/无参考照双模式。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="arch-num num">04</span>
+                  <div>
+                    <strong>统计校准 + Qwen-2B 全片 AI 协同</strong>
+                    <p>Temperature Scaling (T=3.50) 与 1%/5% FPR；全片生成短剧路由至 Qwen-2B 联合镜头级名人追踪。</p>
+                  </div>
+                </li>
+              </ol>
+              <div class="bench-row">
+                <div><span>Celeb-DF 跨访谈 AUROC</span><strong class="num">97.93%</strong></div>
+                <div><span>真片频闪抑制</span><strong class="num">40.4 → 1.48 /min</strong></div>
+                <div><span>多人路人误报 BG-FPR</span><strong class="num">13.6% → 5.9%</strong></div>
+                <div><span>DFD 四象限 Macro-F1</span><strong class="num">75.04%</strong></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Porcelain Sheet: Reference Portraits + Intervals + 5-State Tracklets -->
+        <aside class="sheet evidence-sheet" aria-label="取证详情">
+          <!-- Block 1: Protected Target Reference Portraits -->
+          <div class="ev-block">
+            <div class="block-head">
+              <h2>受保护人物参考照</h2>
+              <span class="head-meta" id="refTargetLabel">—</span>
+            </div>
+            <div class="ref-gallery" id="refGallery">
+              <!-- Populated dynamically with real ref_1.jpg / ref_2.jpg -->
+            </div>
+          </div>
+
+          <!-- Block 2: Clickable Suspicious Intervals -->
+          <div class="ev-block">
+            <div class="block-head">
+              <h2>可疑篡改时段</h2>
+              <span class="head-meta num" id="intervalCount">0 段</span>
+            </div>
+            <ul class="seg-list" id="intervalList">
+              <!-- Clickable intervals that seek & play video -->
+            </ul>
+          </div>
+
+          <!-- Block 3: 5-State Tracklet Matrix -->
+          <div class="ev-block track-block">
+            <div class="block-head">
+              <h2>跨帧人物轨迹（五态判定）</h2>
+              <span class="head-meta num" id="trackCount">0 条</span>
+            </div>
+            <ul class="track-list" id="trackList">
+              <!-- Populated dynamically from report.tracklets -->
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- ==================== TAB 2: 1:N GALLERY ATTRIBUTION ==================== -->
+    <main class="workspace" id="panelAttribute" hidden>
+      <div class="subbar">
+        <div class="attr-actions">
+          <button type="button" class="btn btn-primary" id="btnRunPresetAttr">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>一键溯源：Celeb-DF 明星换脸 (案例 4)</span>
+          </button>
+          <input type="file" id="attrUploadInput" accept="video/mp4,video/webm,image/*" hidden />
+          <button type="button" class="btn" id="btnUploadAttr">上传视频 / 截图检索</button>
+        </div>
+        <div class="subbar-meta">
+          <span class="meta-pill">ArcFace w600k_r50 · ONNX 实时 1:N 检索</span>
+        </div>
+      </div>
+
+      <div class="attr-grid">
+        <!-- Left Porcelain Sheet: Attribution Result & Top-3 Matches -->
+        <section class="sheet attr-result-sheet">
+          <div class="attr-media-row">
+            <div class="attr-video-box">
+              <video id="attrVideo" controls playsinline preload="metadata" hidden></video>
+              <div class="attr-placeholder" id="attrPlaceholder">
+                <p>点击上方「一键溯源」或上传疑似换脸视频/截图，系统将使用 <code>ArcFace</code> 在 20 位受保护人物库中检索 Top-3 最可能被冒用者。</p>
+              </div>
+            </div>
+            <div class="attr-query-card" id="attrQueryCard" hidden>
+              <span class="query-label">疑似伪造峰值帧</span>
+              <img id="attrPeakImg" alt="待溯源人脸" />
+              <div class="query-stat">
+                <span>伪造概率</span>
+                <strong class="num" id="attrFakeProb">—</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="attr-matches-wrap">
+            <div class="block-head">
+              <h2>Top-3 疑似被冒用人物溯源结果</h2>
+              <span class="head-meta" id="attrMetaNote">等待检索</span>
+            </div>
+            <div class="match-list" id="attrMatchList">
+              <div class="match-empty">尚未执行 1:N 检索</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Porcelain Sheet: Live Hot-Reloadable Celebrity Gallery -->
+        <aside class="sheet gallery-sheet">
+          <div class="gallery-head">
+            <div>
+              <h2>受保护人物底库</h2>
+              <span class="head-meta num" id="galleryCountText">共 20 位人物</span>
+            </div>
+            <div class="gallery-ops">
+              <button type="button" class="btn btn-sm btn-quiet" id="btnRefreshGallery" title="热加载 gallery/ 目录">刷新</button>
+              <button type="button" class="btn btn-sm" id="btnOpenAddPerson">+ 入库</button>
+            </div>
+          </div>
+          <div class="gallery-search">
+            <input type="search" class="input" id="gallerySearchInput" placeholder="搜索底库人物名称…" />
+          </div>
+          <div class="gallery-grid" id="galleryGrid">
+            <!-- 20 real celebrity portraits loaded from /api/gallery -->
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal 1: Live Custom Video Verification -->
+  <div class="modal-backdrop" id="modalVerify" hidden>
+    <div class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="verifyModalTitle">
+      <div class="modal-head">
+        <h2 id="verifyModalTitle">上传本地视频实时核查</h2>
+        <button type="button" class="icon-close" data-close="modalVerify" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="dropzone" id="liveVideoDrop">
+          <input type="file" id="liveVideoInput" accept="video/mp4,video/webm,video/quicktime" hidden />
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3v-4z"/></svg>
+          <strong id="liveVideoLabel">点击或拖入待核查视频 (.mp4 / .webm)</strong>
+          <span>后台将调用本机 GenD-CLIP ViT-B/16 ONNX 逐帧推理与温度校准</span>
+        </div>
+
+        <div class="dropzone dropzone-sm" id="liveRefDrop">
+          <input type="file" id="liveRefInput" accept="image/*" multiple hidden />
+          <strong id="liveRefLabel">可选：上传 1–3 张受保护人物参考照</strong>
+          <span>留空则自动切换为「全员通用多脸鉴伪模式」</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-quiet" data-close="modalVerify">取消</button>
+        <button type="button" class="btn btn-primary" id="btnStartLiveVerify">开始 ONNX 核查</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Hot-Add Person to Gallery -->
+  <div class="modal-backdrop" id="modalAddPerson" hidden>
+    <div class="modal modal-sm sheet" role="dialog" aria-modal="true" aria-labelledby="addPersonTitle">
+      <div class="modal-head">
+        <h2 id="addPersonTitle">新增受保护人物入库</h2>
+        <button type="button" class="icon-close" data-close="modalAddPerson" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>人物名称 / ID</span>
+          <input type="text" class="input" id="newPersonName" placeholder="例如：ZhangSan 或 博主A" />
+        </label>
+        <div class="dropzone dropzone-sm" id="newPersonPhotoDrop">
+          <input type="file" id="newPersonPhotoInput" accept="image/*" hidden />
+          <strong id="newPersonPhotoLabel">选择 1 张清晰正面参考照</strong>
+          <span>保存至 gallery/&lt;姓名&gt;/ 并自动热更新 ArcFace 特征库</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-quiet" data-close="modalAddPerson">取消</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmAddPerson">确认入库</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clean Image Lightbox -->
+  <div class="modal-backdrop lightbox" id="lightbox" hidden>
+    <div class="lightbox-inner">
+      <button type="button" class="lightbox-close" id="btnCloseLightbox" aria-label="关闭预览">×</button>
+      <img id="lightboxImg" alt="放大预览" />
+    </div>
+  </div>
+
+  <!-- Quiet Top Toast -->
+  <div class="toast-stack" id="toastStack" hidden>
+    <div class="toast" id="toastMsg">操作成功</div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

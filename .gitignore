@@ -1,0 +1,22 @@
+# Large ONNX weights (exceed GitHub 100MB limit)
+models/
+
+# Third-party dataset media, pre-rendered demo videos & celebrity portraits (see README.md)
+outputs/
+gallery/
+data/
+assets/
+
+# Runtime uploads & local slide scratch projects
+runtime_uploads/
+ppt_projects/
+frontend/js/ffpp_real_data.js
+scripts/record_demo.py
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
