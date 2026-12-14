@@ -357,6 +357,7 @@ def record() -> None:
             record_video_size=VIEWPORT,
         )
         page = context.new_page()
+        t_rec_start = time.monotonic()
         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda err: console_errors.append(str(err)))
 
@@ -367,11 +368,13 @@ def record() -> None:
 
         # ---- Act 0: Commercial Animated Opening Title Slate (~3.3s) ----
         print("[Act 0] Commercial Animated Opening Title Card")
-        page.evaluate("window.__showIntro()")
         # Pre-cue Scene 1 video behind intro
         play_video(page, "#verifyVideo", 0.2)
         pause_video(page, "#verifyVideo")
-        time.sleep(3.1)
+        time.sleep(0.25)
+        page.evaluate("window.__showIntro()")
+        trim_start_s = max(0.0, time.monotonic() - t_rec_start + 0.08)
+        time.sleep(3.2)
         page.evaluate("window.__hideIntro()")
         time.sleep(0.55)
         page.evaluate("window.__setCursorVisible(true)")
@@ -433,9 +436,14 @@ def record() -> None:
 
         # Flip back to Timeline and show FaceShifter 5% FPR -> 1% FPR live calibration switch
         actor.click('#evidenceSubTabs button[data-subtab="timeline"]', pause_after=0.35)
-        actor.click('.case-pill[data-case="case_3"]', pause_after=0.75)
-        actor.click('#modeSwitch button[data-mode="strict_1pct"]', pause_after=1.6)
-        actor.click('#modeSwitch button[data-mode="balanced_5pct"]', pause_after=0.5)
+        actor.click('.case-pill[data-case="case_3"]', pause_after=0.5)
+        play_video(page, "#verifyVideo", 1.2)
+        time.sleep(0.8)
+        actor.click('#modeSwitch button[data-mode="strict_1pct"]', pause_after=0.3)
+        play_video(page, "#verifyVideo", 1.2)
+        time.sleep(1.5)
+        actor.click('#modeSwitch button[data-mode="balanced_5pct"]', pause_after=0.3)
+        pause_video(page, "#verifyVideo")
 
         # ---- Act 4: Real-Time 1:N Celebrity Attribution via YuNet + ArcFace ONNX (~9.0s) ----
         print("[Act 4] Live 1:N Celebrity Gallery Attribution (Top-1 Celeb_id9 98.7%)")
@@ -464,6 +472,7 @@ def record() -> None:
     subprocess.run(
         [
             ffmpeg_bin, "-y",
+            "-ss", f"{trim_start_s:.2f}",
             "-i", str(raw_webm),
             "-vf", "scale=1440:900:flags=lanczos,fps=30",
             "-c:v", "libx264", "-preset", "medium", "-crf", "19",
