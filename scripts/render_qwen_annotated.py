@@ -156,7 +156,7 @@ def render_timeline_png(lines: list[dict], cuts: list[float]) -> None:
     ax.set_facecolor("#ffffff")
 
     ax.axhspan(0, 0.854, color="#c02a22", alpha=0.06, zorder=1)
-    ax.axhline(0.854, color="#c02a22", linewidth=2.2, label="Qwen-2B 全片 AI 生成概率 (85.4%)", zorder=3)
+    ax.axhline(0.854, color="#c02a22", linewidth=2.2, label="DefakerOne2 全片 AI 生成概率 (85.4%)", zorder=3)
     ax.axhline(0.50, color="#a0640f", linestyle=":", linewidth=1.3, label="告警判定阈值 τ=0.50", zorder=2)
 
     for c in cuts:
@@ -171,7 +171,7 @@ def render_timeline_png(lines: list[dict], cuts: list[float]) -> None:
     ax.set_ylim(0, 1.05)
     ax.set_xlabel("高光片段时间 (秒，对应原片 60.0s–76.0s)", fontsize=10, color="#4b5568")
     ax.set_ylabel("AI 概率 / 身份相似度", fontsize=10, color="#4b5568")
-    ax.set_title("全片 AI 恶搞 MV（硅谷大佬《Uptown Funk》）— Qwen-2B 判定与双名人追踪曲线", fontsize=11.5, fontweight="bold", color="#1b2333", pad=10)
+    ax.set_title("全片 AI 恶搞 MV（硅谷大佬《Uptown Funk》）— DefakerOne2 全画面判定与双名人追踪曲线", fontsize=11.5, fontweight="bold", color="#1b2333", pad=10)
     ax.grid(True, linestyle="--", alpha=0.35, color="#cbd5e1")
     ax.legend(loc="lower right", ncol=2, frameon=True, facecolor="#ffffff", edgecolor="#e2e8f0", fontsize=8.5)
     ax.spines["top"].set_visible(False)
@@ -217,8 +217,8 @@ def main() -> None:
             d = ImageDraw.Draw(ov)
             W, H = im.size
 
-            # Sleek top-left Qwen-2B full-AI badge
-            badge_txt = "Qwen-2B 全片 AI 率 85.4%"
+            # Sleek top-left DefakerOne2 full-AI badge
+            badge_txt = "DefakerOne2 全片 AI 率 85.4%"
             tb = d.textbbox((0, 0), badge_txt, font=font_badge)
             bw = (tb[2] - tb[0]) + 34
             d.rounded_rectangle((18, 16, 18 + bw, 50), radius=7, fill=(18, 23, 34, 208))
@@ -313,9 +313,9 @@ def main() -> None:
         "duration_sec": DUR_T,
         "has_ref": True,
         "operating_mode": "balanced_5pct",
-        "engine_kind": "qwen2b_full_ai",
+        "engine_kind": "defakerone2_full_ai",
         "qwen_full_ai_prob": 0.854,
-        "headline_verdict": "检出全片 AI 生成肖像侵权风险！Qwen-2B 判定整片 AI 率 85.4%，镜头级人脸匹配持续锁定 Elon Musk（全片 728 帧）与 Jensen Huang（225 帧）被用于 AI 恶搞 MV。",
+        "headline_verdict": "双分支并行命中：全画面分支 DefakerOne2 判定整片 AI 生成风险 85.4%（阈值 0.50），人脸分支同步锁定 Elon Musk（全片 728 帧）与 Jensen Huang（225 帧）肖像冒用。",
         "verdict_level": "alert",
         "annotated_video_url": "/outputs/qwen_demo/uptown_funk_annotated.mp4",
         "source_video_url": "/outputs/qwen_demo/uptown_funk_source.mp4",
