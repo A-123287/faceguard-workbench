@@ -1,4 +1,4 @@
-# 视界哨兵 FaceGuard · 双分支肖像侵权检测与 1:N 溯源工作台
+# FaceGuard · 双分支 AI 视频取证与 1:N 溯源工作台
 
 与核心算法仓库 **[FaceGuard-Lab/FaceGuard](https://github.com/FaceGuard-Lab/FaceGuard)** 完整口径对齐的「瓷韵光绘」交互式 Web 工作台，前端零构建（原生 HTML / CSS / JS），后端基于 Python 标准库 + ONNX Runtime（兼容 Python 3.10–3.14）。
 

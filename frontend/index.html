@@ -3,332 +3,280 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>视界哨兵 FaceGuard · 全画面生成检测与人脸篡改精准定位</title>
+  <title>FaceGuard — AI Video Forensics</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- Ambient Porcelain Aurora & Subtle Precision Grid -->
-  <div class="ambient-bg" aria-hidden="true">
-    <div class="aurora aurora-1"></div>
-    <div class="aurora aurora-2"></div>
-    <div class="aurora aurora-3"></div>
-    <div class="dot-grid"></div>
-  </div>
-
-  <div class="app" id="app">
-    <!-- Sleek Frosted Glass Header -->
+  <div class="studio-shell" id="app">
+    <!-- Minimal Editorial Header -->
     <header class="topbar">
       <div class="topbar-left">
-        <a href="#top" class="brand" id="brandLink">
-          <span class="brand-seal" aria-hidden="true">鉴</span>
-          <span class="brand-text">
-            <strong>视界哨兵</strong>
-            <small>FaceGuard</small>
-          </span>
+        <a href="#top" class="brand" id="brandLink" aria-label="FaceGuard">
+          <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/>
+            <path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/>
+            <path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/>
+            <path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>
+            <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="brand-name">FaceGuard</span>
         </a>
-        <span class="topbar-sep" aria-hidden="true"></span>
-        <nav class="main-tabs" id="mainTabs" role="tablist" aria-label="主工作区">
-          <button type="button" class="is-active" data-tab="verify" role="tab" aria-selected="true">双分支核查</button>
-          <button type="button" data-tab="attribute" role="tab" aria-selected="false">1:N 人物溯源</button>
+
+        <nav class="main-tabs" id="mainTabs" role="tablist" aria-label="Workspace">
+          <span class="tab-glider" id="mainTabGlider" aria-hidden="true"></span>
+          <button type="button" class="is-active" data-tab="verify" role="tab" aria-selected="true">视频核查</button>
+          <button type="button" data-tab="attribute" role="tab" aria-selected="false">1:N 溯源</button>
         </nav>
       </div>
 
+      <!-- Center Spring-Sliding Case Switcher -->
+      <div class="case-switcher" id="caseSwitcherWrap">
+        <div class="case-pills" id="casePills" role="tablist" aria-label="Demo Cases">
+          <span class="case-glider" id="caseGlider" aria-hidden="true"></span>
+        </div>
+      </div>
+
       <div class="topbar-right">
-        <div class="mode-switch" id="modeSwitch" role="group" aria-label="误报控制档位">
-          <button type="button" class="is-active" data-mode="balanced_5pct" title="均衡 5% FPR 档位（L/14 校准 τ=0.683）">均衡 5% FPR</button>
-          <button type="button" data-mode="strict_1pct" title="严格 1% FPR 低误报档位（L/14 校准 τ=0.978）">严格 1% FPR</button>
+        <div class="mode-switch" id="modeSwitch" role="group" aria-label="FPR Mode">
+          <button type="button" class="is-active" data-mode="balanced_5pct" title="均衡 5% FPR">5% FPR</button>
+          <button type="button" data-mode="strict_1pct" title="严格 1% FPR">1% FPR</button>
         </div>
 
-        <button type="button" class="btn btn-quiet" id="btnOpenVerifyModal">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <button type="button" class="btn btn-dark" id="btnOpenVerifyModal">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span>上传核查</span>
         </button>
 
         <div class="menu-wrap" id="exportMenuWrap">
-          <button type="button" class="btn btn-primary" id="btnExportMenu" aria-expanded="false">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-            <span>导出报告</span>
+          <button type="button" class="btn btn-icon" id="btnExportMenu" aria-expanded="false" title="导出报告">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           </button>
           <div class="pop-menu" id="exportMenuPop" hidden>
-            <button type="button" data-export="html">
-              <strong>HTML 独立报告</strong>
-              <small>含结论卡片、对比曲线与热力图</small>
-            </button>
-            <button type="button" data-export="md">
-              <strong>Markdown 文本报告</strong>
-              <small>结构化证据摘要，适合归档</small>
-            </button>
-            <button type="button" data-export="json">
-              <strong>JSON 原始数据</strong>
-              <small>完整轨迹五态与校准概率字段</small>
-            </button>
+            <button type="button" data-export="html"><strong>HTML 独立报告</strong><small>完整可视化排版</small></button>
+            <button type="button" data-export="md"><strong>Markdown 摘要</strong><small>结构化证据文本</small></button>
+            <button type="button" data-export="json"><strong>JSON 原始数据</strong><small>逐帧曲线与区间数据</small></button>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- ==================== TAB 1: FOCUSED BIG-VIDEO + BIG-CURVE STAGE ==================== -->
+    <!-- ==================== TAB 1: PURE 4-PILLAR STUDIO WORKSPACE ==================== -->
     <main class="workspace" id="panelVerify">
-      <!-- Compact Case Selector Bar -->
-      <div class="subbar">
-        <div class="case-pills" id="casePills" role="tablist" aria-label="核心案例"></div>
-        <div class="subbar-meta">
-          <span class="meta-pill" id="modeStatusPill">双分支并行检测</span>
-        </div>
-      </div>
-
-      <!-- Focused 2-Column Cinema Layout (76% Hero Stage / 24% Compact Evidence Rail) -->
-      <div class="stage-grid">
-        <!-- LEFT HERO STAGE: BIG VIDEO + UNIFIED TELEMETRY RIBBON + BIG LUMINOUS CURVE -->
-        <section class="sheet media-sheet" id="heroStageCard">
-          <!-- Cinema Forensic Video Shell -->
-          <div class="video-wrap">
+      <div class="studio-grid">
+        <!-- LEFT 74%: LARGE UNCLUTTERED VIDEO + PROGRESSIVE PER-FRAME PROBABILITY CURVE -->
+        <section class="hero-column" id="heroStageCard">
+          <!-- Large Studio Cinema Video Frame -->
+          <div class="video-card">
             <div class="video-shell" id="verifyVideoShell" data-level="alert">
               <video id="verifyVideo" controls playsinline preload="metadata"></video>
               <canvas id="overlayCanvas" class="video-overlay-canvas" hidden></canvas>
-              <!-- Precision Forensic Corner Reticles & Top Scan Beam -->
-              <span class="reticle r-tl" aria-hidden="true"></span>
-              <span class="reticle r-tr" aria-hidden="true"></span>
-              <span class="reticle r-bl" aria-hidden="true"></span>
-              <span class="reticle r-br" aria-hidden="true"></span>
-              <div class="scan-beam" id="videoScanBeam" aria-hidden="true"></div>
-              <div class="video-toggle" id="videoSourceToggle" hidden>
-                <button type="button" class="is-active" data-vsrc="annotated">标注视频</button>
-                <button type="button" data-vsrc="source">原始对照</button>
+              <!-- Kinetic Biometric Scan Sweep (fires smoothly on case enter) -->
+              <div class="bio-scan-sweep" id="bioScanSweep" aria-hidden="true"></div>
+              <div class="video-hud-top">
+                <div class="live-verdict-pill" id="metricVerdict" data-level="alert">
+                  <span class="verdict-dot" aria-hidden="true"></span>
+                  <strong id="valVerdict">加载中…</strong>
+                </div>
+                <div class="video-toggle" id="videoSourceToggle" hidden>
+                  <button type="button" class="is-active" data-vsrc="annotated">标注</button>
+                  <button type="button" data-vsrc="source">原片</button>
+                </div>
               </div>
               <div class="busy-overlay" id="verifyBusyOverlay" hidden>
                 <div class="busy-pill"><span class="spinner"></span><span id="verifyBusyText">正在调用本机 ONNX 实时推理…</span></div>
               </div>
             </div>
-
-            <!-- High-Contrast Single-Row Telemetry & Verdict Ribbon -->
-            <div class="telemetry-ribbon" id="telemetryRibbon" data-level="alert">
-              <div class="tele-verdict" id="metricVerdict">
-                <span class="pulse-beacon" aria-hidden="true"></span>
-                <strong id="valVerdict">加载中…</strong>
-              </div>
-              <div class="tele-stats">
-                <div class="tele-item">
-                  <span>可疑时段</span>
-                  <strong class="num" id="valIntervals">—</strong>
-                </div>
-                <div class="tele-sep" aria-hidden="true"></div>
-                <div class="tele-item">
-                  <span>伪造概率</span>
-                  <strong class="num tele-accent" id="valFakeProb">—</strong>
-                </div>
-                <div class="tele-sep" aria-hidden="true"></div>
-                <div class="tele-item">
-                  <span>目标身份</span>
-                  <strong class="num" id="valIdMatch">—</strong>
-                </div>
-              </div>
-            </div>
           </div>
 
-          <!-- Luminous Interactive Evidence Deck (Default: Big Interactive Curve) -->
-          <div class="evidence-tabs-wrap">
-            <div class="sub-tabs" id="evidenceSubTabs" role="tablist">
-              <button type="button" class="is-active" data-subtab="timeline">时间轴风险曲线</button>
-              <button type="button" data-subtab="heatmap">空间伪造热力图</button>
-              <button type="button" data-subtab="arch">双分支架构与实测指标</button>
-              <span class="sub-tab-hint" id="subTabHint">悬停读数 · 点击曲线秒级跳帧</span>
+          <!-- PILLAR 3 + 4: PER-FRAME FAKE PROBABILITY CURVE & FAKE INTERVALS -->
+          <div class="curve-card">
+            <div class="curve-header">
+              <div class="curve-header-left">
+                <div class="curve-mode-tabs" id="evidenceSubTabs" role="tablist">
+                  <button type="button" class="is-active" data-subtab="timeline">逐帧伪造概率</button>
+                  <button type="button" data-subtab="heatmap">伪造热力图</button>
+                </div>
+                <div class="chart-legend" id="chartLegend"></div>
+              </div>
+
+              <!-- Live Signal Equalizer + Current Frame Readout -->
+              <div class="live-frame-meter" id="liveFrameMeter">
+                <div class="signal-bars" id="signalBars" aria-hidden="true">
+                  <i></i><i></i><i></i><i></i><i></i>
+                </div>
+                <span class="meter-label">当前帧</span>
+                <strong class="meter-val num" id="liveFrameProb">—</strong>
+                <span class="meter-time num" id="chartTimeBadge">00:00.0</span>
+              </div>
             </div>
 
-            <!-- Subtab 1: Big Luminous Interactive Curve -->
-            <div class="subtab-body subtab-curve" id="subtabTimeline">
-              <div class="live-chart-wrap" id="liveChartBox">
-                <div class="chart-toolbar">
-                  <div class="chart-legend" id="chartLegend"></div>
-                  <div class="chart-toolbar-right">
-                    <span class="chart-time-badge num" id="chartTimeBadge">00:00.0</span>
-                    <button type="button" class="chart-raw-btn" id="btnViewRawTimeline" hidden>原图</button>
-                  </div>
-                </div>
-                <div class="interactive-chart-stage" id="chartStage">
-                  <canvas id="liveTimelineCanvas"></canvas>
-                  <div class="chart-tooltip" id="chartTooltip" hidden></div>
-                </div>
+            <!-- Subtab 1: High-DPI Progressive Animated Curve -->
+            <div class="subtab-body" id="subtabTimeline">
+              <div class="interactive-chart-stage" id="chartStage">
+                <canvas id="liveTimelineCanvas"></canvas>
+                <div class="chart-tooltip" id="chartTooltip" hidden></div>
               </div>
               <div class="timeline-img-box" id="timelineImgBox" hidden>
                 <img id="timelineImg" alt="时间轴风险对比" />
               </div>
             </div>
 
-            <!-- Subtab 2: Spatial Forgery Heatmap with Interactive Blend & Scan Sheen -->
+            <!-- Subtab 2: Spatial Forgery Heatmap (1-Click Reveal) -->
             <div class="subtab-body" id="subtabHeatmap" hidden>
               <div class="heatmap-stage">
                 <figure class="hm-card">
-                  <div class="hm-frame">
-                    <img id="hmOriginalImg" alt="峰值证据帧人脸" />
-                  </div>
-                  <figcaption>峰值帧对齐裁剪 <span class="num" id="hmPeakCaption">224×224</span></figcaption>
+                  <div class="hm-frame"><img id="hmOriginalImg" alt="峰值人脸" /></div>
+                  <figcaption>峰值帧人脸 <span class="num" id="hmPeakCaption">224×224</span></figcaption>
                 </figure>
                 <figure class="hm-card">
                   <div class="hm-frame hm-blend-frame">
                     <img id="hmBlendBase" alt="底图" />
-                    <img id="hmOverlayImg" alt="GenD-CLIP 伪造区域热力图" />
-                    <span class="hm-scan-sweep" aria-hidden="true"></span>
+                    <img id="hmOverlayImg" alt="GenD-CLIP 热力图" />
+                    <span class="hm-scan-line" aria-hidden="true"></span>
                   </div>
                   <figcaption class="hm-blend-bar">
-                    <span>热力图叠加强度</span>
+                    <span>热力叠加</span>
                     <input type="range" id="hmAlphaSlider" min="0" max="100" value="100" aria-label="热力图透明度" />
                     <strong class="num" id="hmAlphaVal">100%</strong>
                   </figcaption>
                 </figure>
               </div>
             </div>
-
-            <!-- Subtab 3: FaceGuard-Lab/FaceGuard Official Dual-Branch Architecture & Verified Metrics -->
-            <div class="subtab-body" id="subtabArch" hidden>
-              <div class="arch-dual-grid">
-                <div class="arch-branch">
-                  <span class="arch-tag is-global">全画面分支</span>
-                  <strong>DefakerOne2 整片生成检测</strong>
-                  <p>均匀采样整段视频（2 fps · 至多 32 帧），基于首个 Real/Fake 词元概率评估全画面 AI 生成风险（默认阈值 0.50）；即使告警仍触发人脸分支并行定位。</p>
-                </div>
-                <div class="arch-branch is-trained">
-                  <span class="arch-tag is-local">人脸分支 · 两阶段自训</span>
-                  <strong>YuNet → GenD-CLIP L/14 + ArcFace → 双向 GRU</strong>
-                  <p>冻结 ViT-L/14 主干仅微调 107,525 枚 LayerNorm/分类头参数；BiGRU 融合 1024 维视觉特征、ArcFace 身份变化与 6 维画质向量，经温度校准（T=2.26）滞回解码区间。</p>
-                </div>
-              </div>
-              <div class="bench-row">
-                <div><span>FF++ / Celeb-DF 跨库</span><strong class="num">98.43% / 94.89%</strong></div>
-                <div><span>局部定位 AP@tIoU 0.5</span><strong class="num">79.02% (93/115)</strong></div>
-                <div><span>路人误报 BG-FPR</span><strong class="num">0.79%</strong></div>
-                <div><span>四象限 Macro-F1</span><strong class="num">80.86%</strong></div>
-              </div>
-            </div>
           </div>
         </section>
 
-        <!-- RIGHT COMPACT RAIL: DUAL-BRANCH BEACON + REF PORTRAITS + JUMP INTERVALS + TRACKS -->
-        <aside class="sheet evidence-sheet" aria-label="核心取证摘要">
-          <!-- Block 1: Dual-Branch Parallel Status (Exact FaceGuard-Lab/FaceGuard Alignment) -->
-          <div class="ev-block dual-block">
-            <div class="block-head">
-              <h2>双分支并行判定</h2>
-              <span class="head-meta" id="engineStatusText">并行汇总</span>
+        <!-- RIGHT 26%: THE 4 PILLARS AT A SINGLE GLANCE (ZERO CLUTTER) -->
+        <aside class="rail-column" aria-label="核心取证指标">
+          <!-- PILLAR 2: WHOLE-VIDEO AI PROBABILITY (Animated Radial Gauge) -->
+          <section class="pillar-card" id="cardWholeVideo">
+            <div class="pillar-head">
+              <span class="pillar-idx num">01</span>
+              <h2>整片 AI 生成概率</h2>
+              <span class="pillar-tag">DefakerOne2</span>
             </div>
-            <div class="branch-cards">
-              <div class="branch-chip" id="branchGlobalCard">
-                <div class="branch-top">
-                  <span class="branch-dot"></span>
-                  <strong>全画面 · DefakerOne2</strong>
+            <div class="gauge-row">
+              <div class="radial-gauge" id="globalGauge" data-level="safe">
+                <svg viewBox="0 0 88 88" width="84" height="84">
+                  <circle class="g-track" cx="44" cy="44" r="36"/>
+                  <circle class="g-fill" id="globalGaugeArc" cx="44" cy="44" r="36"/>
+                </svg>
+                <div class="gauge-center">
+                  <strong class="num" id="valGlobalProb">—</strong>
                 </div>
-                <span class="branch-val" id="branchGlobalVal">检测中…</span>
               </div>
-              <div class="branch-chip" id="branchLocalCard">
-                <div class="branch-top">
-                  <span class="branch-dot"></span>
-                  <strong>人脸 · GenD + BiGRU</strong>
-                </div>
-                <span class="branch-val" id="branchLocalVal">检测中…</span>
+              <div class="gauge-meta">
+                <strong class="gauge-status" id="branchGlobalVal">检测中…</strong>
+                <p id="branchGlobalDesc">整段视频均匀采样评估全画面 AI 生成风险</p>
               </div>
             </div>
-            <p class="verdict-note" id="headlineBanner"></p>
-          </div>
+          </section>
 
-          <!-- Block 2: Protected Reference Portraits -->
-          <div class="ev-block">
-            <div class="block-head">
-              <h2>受保护人物参考照</h2>
-              <span class="head-meta" id="refTargetLabel">—</span>
+          <!-- PILLAR 1: FACE IDENTITY MATCH (Biometric Avatar + Match Score) -->
+          <section class="pillar-card" id="cardIdentity">
+            <div class="pillar-head">
+              <span class="pillar-idx num">02</span>
+              <h2>人脸身份匹配</h2>
+              <span class="pillar-tag">YuNet · ArcFace</span>
             </div>
-            <div class="ref-gallery" id="refGallery"></div>
-          </div>
+            <div class="id-stage">
+              <div class="ref-gallery" id="refGallery"></div>
+              <div class="id-readout">
+                <span class="id-name" id="refTargetLabel">—</span>
+                <strong class="id-score num" id="valIdMatch">—</strong>
+                <span class="id-sub num" id="valIdCos">—</span>
+              </div>
+            </div>
+          </section>
 
-          <!-- Block 3: Clickable Suspicious Intervals -->
-          <div class="ev-block">
-            <div class="block-head">
-              <h2>可疑篡改时段</h2>
-              <span class="head-meta num" id="intervalCount">0 段</span>
+          <!-- PILLAR 4: FAKE TIME INTERVALS (Bold Click-to-Jump Chips) -->
+          <section class="pillar-card pillar-intervals" id="cardIntervals">
+            <div class="pillar-head">
+              <span class="pillar-idx num">03</span>
+              <h2>疑似造假时段</h2>
+              <span class="pillar-tag num" id="intervalCount">0 段</span>
             </div>
             <ul class="seg-list" id="intervalList"></ul>
-          </div>
+          </section>
 
-          <!-- Block 4: Concise Tracklet State Cards -->
-          <div class="ev-block track-block">
-            <div class="block-head">
-              <h2>跨帧人物轨迹</h2>
-              <span class="head-meta num" id="trackCount">0 条</span>
+          <!-- COMPACT TRACK STATUS STRIP (Shows Multi-Face & Peak Fake Prob) -->
+          <section class="pillar-card pillar-tracks" id="cardTracks">
+            <div class="pillar-head">
+              <span class="pillar-idx num">04</span>
+              <h2>逐人帧级峰值</h2>
+              <span class="pillar-tag num" id="valFakeProb">—</span>
             </div>
             <ul class="track-list" id="trackList"></ul>
-          </div>
+          </section>
         </aside>
       </div>
     </main>
 
-    <!-- ==================== TAB 2: 1:N GALLERY ATTRIBUTION ==================== -->
+    <!-- ==================== TAB 2: CLEAN 1:N IDENTITY ATTRIBUTION ==================== -->
     <main class="workspace" id="panelAttribute" hidden>
-      <div class="subbar">
+      <div class="attr-bar">
         <div class="attr-actions">
-          <button type="button" class="btn btn-primary" id="btnRunPresetAttr">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <button type="button" class="btn btn-dark" id="btnRunPresetAttr">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <span>一键溯源：Celeb-DF 明星换脸</span>
           </button>
           <input type="file" id="attrUploadInput" accept="video/mp4,video/webm,image/*" hidden />
-          <button type="button" class="btn" id="btnUploadAttr">上传视频 / 截图检索</button>
+          <button type="button" class="btn" id="btnUploadAttr">上传视频 / 截图</button>
         </div>
-        <div class="subbar-meta">
-          <span class="meta-pill">YuNet 5 点对齐 + ArcFace w600k_r50 · 实时 1:N</span>
-        </div>
+        <span class="attr-engine-note">YuNet 5-Point Align + ArcFace w600k_r50 · 20 Celebrity Gallery</span>
       </div>
 
       <div class="attr-grid">
-        <section class="sheet attr-result-sheet">
+        <section class="pillar-card attr-result-sheet">
           <div class="attr-media-row">
             <div class="attr-video-box">
               <video id="attrVideo" controls playsinline preload="metadata" hidden></video>
               <div class="attr-placeholder" id="attrPlaceholder">
-                <p>点击上方「一键溯源」或上传疑似换脸视频/截图，系统将调用 <code>YuNet + ArcFace</code> 在 20 位受保护人物底库中实时定位 Top-3 最可能被冒用人物。</p>
+                <p>点击上方「一键溯源」或上传疑似换脸素材，实时在 20 位人物底库中检索 Top-3 被冒用对象。</p>
               </div>
             </div>
             <div class="attr-query-card" id="attrQueryCard" hidden>
-              <span class="query-label">疑似伪造峰值帧</span>
+              <span class="query-label">峰值帧人脸</span>
               <img id="attrPeakImg" alt="待溯源人脸" />
               <div class="query-stat">
-                <span>伪造概率</span>
+                <span>假脸概率</span>
                 <strong class="num" id="attrFakeProb">—</strong>
               </div>
             </div>
           </div>
 
           <div class="attr-matches-wrap">
-            <div class="block-head">
-              <h2>Top-3 疑似被冒用人物溯源结果</h2>
-              <span class="head-meta" id="attrMetaNote">等待检索</span>
+            <div class="pillar-head" style="margin-bottom:10px">
+              <span class="pillar-idx num">1:N</span>
+              <h2>Top-3 身份匹配结果</h2>
+              <span class="pillar-tag" id="attrMetaNote">等待检索</span>
             </div>
             <div class="match-list" id="attrMatchList">
-              <div class="match-empty">尚未执行 1:N 检索</div>
+              <div class="match-empty">尚未执行检索</div>
             </div>
           </div>
         </section>
 
-        <aside class="sheet gallery-sheet">
+        <aside class="pillar-card gallery-sheet">
           <div class="gallery-head">
             <div>
               <h2>受保护人物底库</h2>
-              <span class="head-meta num" id="galleryCountText">共 20 位人物</span>
+              <span class="pillar-tag num" id="galleryCountText">20 人</span>
             </div>
             <div class="gallery-ops">
-              <button type="button" class="btn btn-sm btn-quiet" id="btnRefreshGallery" title="热加载 gallery/ 目录">刷新</button>
-              <button type="button" class="btn btn-sm" id="btnOpenAddPerson">+ 入库</button>
+              <button type="button" class="btn btn-sm" id="btnRefreshGallery">刷新</button>
+              <button type="button" class="btn btn-sm btn-dark" id="btnOpenAddPerson">+ 入库</button>
             </div>
           </div>
-          <div class="gallery-search">
-            <input type="search" class="input" id="gallerySearchInput" placeholder="搜索底库人物名称…" />
-          </div>
+          <input type="search" class="input" id="gallerySearchInput" placeholder="搜索人物名称…" />
           <div class="gallery-grid" id="galleryGrid"></div>
         </aside>
       </div>
     </main>
   </div>
 
-  <!-- Modal 1: Live Custom Video Verification -->
+  <!-- Modal 1: Live Custom Video Upload -->
   <div class="modal-backdrop" id="modalVerify" hidden>
-    <div class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="verifyModalTitle">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="verifyModalTitle">
       <div class="modal-head">
         <h2 id="verifyModalTitle">上传本地视频实时核查</h2>
         <button type="button" class="icon-close" data-close="modalVerify" aria-label="关闭">×</button>
@@ -336,58 +284,56 @@
       <div class="modal-body">
         <div class="dropzone" id="liveVideoDrop">
           <input type="file" id="liveVideoInput" accept="video/mp4,video/webm,video/quicktime" hidden />
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3v-4z"/></svg>
           <strong id="liveVideoLabel">点击或拖入待核查视频 (.mp4 / .webm)</strong>
-          <span>后台调用本机 YuNet 多脸对齐 + GenD-CLIP + ArcFace ONNX 实时推理与 4×4 热力图归因</span>
+          <span>调用本机 YuNet + GenD-CLIP + ArcFace ONNX 实时计算逐帧假脸曲线与热力图</span>
         </div>
-
         <div class="dropzone dropzone-sm" id="liveRefDrop">
           <input type="file" id="liveRefInput" accept="image/*" multiple hidden />
-          <strong id="liveRefLabel">可选：上传 1–3 张受保护人物参考照</strong>
-          <span>留空则自动切换为「全员通用多脸鉴伪模式」</span>
+          <strong id="liveRefLabel">可选：上传 1–3 张目标人物参考照</strong>
+          <span>用于人脸身份匹配，留空则自动进入通用多脸模式</span>
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-quiet" data-close="modalVerify">取消</button>
-        <button type="button" class="btn btn-primary" id="btnStartLiveVerify">开始 ONNX 核查</button>
+        <button type="button" class="btn" data-close="modalVerify">取消</button>
+        <button type="button" class="btn btn-dark" id="btnStartLiveVerify">开始核查</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 2: Hot-Add Person to Gallery -->
+  <!-- Modal 2: Hot-Add Person -->
   <div class="modal-backdrop" id="modalAddPerson" hidden>
-    <div class="modal modal-sm sheet" role="dialog" aria-modal="true" aria-labelledby="addPersonTitle">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="addPersonTitle">
       <div class="modal-head">
-        <h2 id="addPersonTitle">新增受保护人物入库</h2>
+        <h2 id="addPersonTitle">新增受保护人物</h2>
         <button type="button" class="icon-close" data-close="modalAddPerson" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <label class="field">
-          <span>人物名称 / ID</span>
-          <input type="text" class="input" id="newPersonName" placeholder="例如：ZhangSan 或 博主A" />
+          <span>人物名称</span>
+          <input type="text" class="input" id="newPersonName" placeholder="例如：Person_A" />
         </label>
         <div class="dropzone dropzone-sm" id="newPersonPhotoDrop">
           <input type="file" id="newPersonPhotoInput" accept="image/*" hidden />
           <strong id="newPersonPhotoLabel">选择 1 张清晰正面参考照</strong>
-          <span>保存至 gallery/&lt;姓名&gt;/ 并自动热更新 ArcFace 特征库</span>
+          <span>入库后自动热更新 ArcFace 特征向量</span>
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-quiet" data-close="modalAddPerson">取消</button>
-        <button type="button" class="btn btn-primary" id="btnConfirmAddPerson">确认入库</button>
+        <button type="button" class="btn" data-close="modalAddPerson">取消</button>
+        <button type="button" class="btn btn-dark" id="btnConfirmAddPerson">确认入库</button>
       </div>
     </div>
   </div>
 
-  <!-- Clean Image Lightbox -->
+  <!-- Clean Lightbox -->
   <div class="modal-backdrop lightbox" id="lightbox" hidden>
     <div class="lightbox-inner">
-      <button type="button" class="lightbox-close" id="btnCloseLightbox" aria-label="关闭预览">×</button>
+      <button type="button" class="lightbox-close" id="btnCloseLightbox" aria-label="关闭">×</button>
       <img id="lightboxImg" alt="放大预览" />
     </div>
   </div>
 
-  <!-- Quiet Top Toast -->
+  <!-- Minimal Toast -->
   <div class="toast-stack" id="toastStack" hidden>
     <div class="toast" id="toastMsg">操作成功</div>
   </div>
